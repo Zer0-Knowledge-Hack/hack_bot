@@ -1,2 +1,56 @@
 # hack_bot
-Telegram Bot
+
+Multi-team Telegram "team secretary" bot running on **Cloudflare Workers**, **Hono**, **grammY**, **D1**, **Queues**, **Workers AI**, and **Browser Rendering**.
+
+## Capabilities
+
+| Area | Features |
+|------|----------|
+| **Teams & Profiles** | Multi-team registration (`/setup`, `/join`), role management (`/promote`, `/demote`), data channel binding (`/datachannel`), and AES-GCM-256 encrypted member profiles (`/profile`). |
+| **GitHub Alerts** | Org/repo linking to Telegram forum topics (`/linkrepo`, `/unlinkrepo`, `/repos`) and HMAC-verified `/github/webhook` delivery. |
+| **Hackathon Analysis** | Async URL analysis (`/hackathon`, `/hackathons`, `/unlinkhackathon`) via Cloudflare Queues, static/Puppeteer page fetching, and Workers AI extraction. |
+| **Natural Language & Feedback Inbox** | Natural language intent routing, voice-note transcription via Workers AI Whisper STT, and D1-backed feedback capture, listing, synthesis, and archiving. |
+
+## Quick Start
+
+### Prerequisites
+- Node.js `24+` and `npm`
+- Cloudflare account / Wrangler (only needed for remote `dev` or `deploy`)
+
+### Setup & Verification
+
+```sh
+npm ci
+cp .dev.vars.example .dev.vars   # Required for `npm run dev` (see docs/key-backup.md)
+npm run typecheck
+npm test
+```
+
+> Tests run locally in Miniflare via `@cloudflare/vitest-pool-workers` with mocked secrets and fake `AI`/`BROWSER` bindings.
+
+### Local Development & Scripts
+
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start local Worker (`wrangler dev`). |
+| `npm run typecheck` | Typecheck `src/` and `test/` (`tsc --noEmit`). |
+| `npm test` | Run Vitest suite (`vitest run`). |
+| `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` from `wrangler.jsonc`. |
+| `npm run deploy` | Deploy Worker (`wrangler deploy`). |
+
+## HTTP Endpoints
+
+- `GET /health` — Health check (`{ "status": "ok" }`).
+- `POST /telegram/webhook` — Telegram Bot API webhook (`X-Telegram-Bot-Api-Secret-Token`).
+- `POST /github/webhook` — GitHub webhook (`X-Hub-Signature-256`).
+
+## Documentation
+
+- [AGENTS.md](AGENTS.md) — Guidance for AI agents and repo invariants.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Setup, TDD workflow, migrations, and PR checklist.
+- [docs/architecture.md](docs/architecture.md) — Hexagonal architecture, bindings, security, and D1 migrations.
+- [docs/key-backup.md](docs/key-backup.md) — `PII_KEYRING` generation, secret backup, and Cloudflare setup.
+
+## License
+
+[Apache-2.0](LICENSE)

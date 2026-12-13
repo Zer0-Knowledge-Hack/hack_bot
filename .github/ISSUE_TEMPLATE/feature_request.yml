@@ -1,0 +1,40 @@
+name: Feature / Improvement
+description: Propose a new feature, enhancement, or OpenSpec change
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Propose a capability or improvement. Keep team/org-specific IDs and secrets out of the issue.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What problem does this solve or what workflow does it improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior
+      description: Describe the expected commands, NL intents, webhook behavior, or API changes.
+    validations:
+      required: true
+  - type: checkboxes
+    id: impact
+    attributes:
+      label: Likely Impact
+      options:
+        - label: Domain use cases / NL intents (`src/domain/`)
+        - label: D1 schema / new migration (`migrations/`)
+        - label: Telegram / GitHub / LLM adapter (`src/adapters/`)
+        - label: Wrangler bindings or env vars (`wrangler.jsonc`, `src/env.ts`)
+        - label: OpenSpec change required (`openspec/`)
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Given ..., when ..., then ...
+        - [ ] Unit/integration tests pass in Miniflare
