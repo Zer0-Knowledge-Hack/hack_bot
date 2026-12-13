@@ -3,19 +3,20 @@ schema: spec-driven
 context: |
   Product: reusable Telegram group "team secretary" bot (multi-team capable).
   First deployment: zer0-knowledge team; org/team specifics MUST live in config/data, not code.
-  Stack (planned, not yet scaffolded): TypeScript, Cloudflare Workers, Hono router,
-  D1 (storage), Workers AI, Cron Triggers.
-  Test runner (planned): Vitest + @cloudflare/vitest-pool-workers, `npm test`.
-  Package manager: npm (default; no lockfile/config found yet to override).
-  Status: greenfield — repo contains only LICENSE and README.md, no code scaffolded.
+  Stack: TypeScript, Cloudflare Workers, Hono router, grammY, D1 (storage),
+  Cloudflare Queues, Workers AI, Browser Rendering (@cloudflare/puppeteer).
+  Test runner: Vitest + @cloudflare/vitest-pool-workers, `npm test`.
+  Package manager: npm (`package-lock.json`).
+  Status: active — hexagonal architecture (`src/domain/`, `src/adapters/`, `src/composition.ts`).
 
 strict_tdd: true
 
 testing:
-  status: not_installed
-  planned_runner: vitest (@cloudflare/vitest-pool-workers)
-  planned_test_command: npm test
-  note: Test runner is not installed yet; strict TDD is enabled by explicit user directive ahead of scaffolding. First implementation work must scaffold the Vitest + vitest-pool-workers setup before writing feature code.
+  status: installed
+  runner: vitest (@cloudflare/vitest-pool-workers)
+  test_command: npm test
+  typecheck_command: npm run typecheck
+  note: Strict TDD is enabled. Tests run in Miniflare with D1 migrations applied automatically (`test/setup/apply-migrations.ts`) and fake AI/Browser bindings.
 
 rules:
   proposal:

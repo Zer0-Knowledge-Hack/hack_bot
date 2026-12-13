@@ -1,0 +1,8 @@
+# Default owner for all files
+* @moises-cisneros
+
+# Critical infrastructure, security, and schema changes
+/migrations/ @moises-cisneros
+/.github/workflows/ @moises-cisneros
+/wrangler.jsonc @moises-cisneros
+/src/adapters/crypto/ @moises-cisneros

@@ -1,0 +1,62 @@
+# Architecture Overview
+
+`hack_bot` is a serverless Telegram bot built on **Cloudflare Workers** using a **Hexagonal Architecture (Ports & Adapters)**.
+
+## High-Level Structure
+
+```text
+HTTP / Queue Events (src/index.ts)
+        │
+        ▼
+Composition Root (src/composition.ts)
+        │  wires Env bindings + concrete adapters
+        ▼
+Domain Use Cases & Ports (src/domain/)
+        ▲
+        │  implements ports
+Adapters (src/adapters/)
+  ├── d1/        D1 repositories, quotas, audit log
+  ├── telegram/  grammY bot, commands, NL & voice handlers, forum topics
+  ├── github/    HMAC signature verification, event mapper, repo metadata
+  ├── llm/       Workers AI intent classifier, extractor, Whisper STT, feedback synthesizer
+  ├── browser/   Cloudflare Browser Rendering (@cloudflare/puppeteer)
+  ├── http/      Safe URL fetcher & HTML-to-text extraction
+  ├── crypto/    AES-GCM-256 PII keyring & constant-time comparison
+  ├── queue/     Hackathon analysis job producer/message parser
+  └── log/       Allowlist-only structured logger
+```
+
+## Entrypoints (`src/index.ts`)
+
+| Entrypoint | Trigger | Purpose |
+|------------|---------|---------|
+| `GET /health` | HTTP | Health check (`{ status: "ok" }`). |
+| `POST /telegram/webhook` | Telegram Bot API | Verifies `X-Telegram-Bot-Api-Secret-Token` in constant time, builds the bot via `buildBot(env)`, and dispatches updates to grammY. |
+| `POST /github/webhook` | GitHub Org/Repo Webhook | Verifies `X-Hub-Signature-256` HMAC, maps allowlisted events, and routes alerts to linked Telegram forum topics. |
+| `queue()` | `hackathon-analysis` Queue | Consumes queued hackathon URL analysis jobs (`max_batch_size: 1`, `max_concurrency: 1`, `max_retries: 5`) with D1 lease/quota management. |
+
+## Cloudflare Bindings (`wrangler.jsonc` & `src/env.ts`)
+
+| Binding | Type | Role |
+|---------|------|------|
+| `DB` | D1 Database (`hack-bot-db`) | Stores teams, memberships, encrypted profiles, repo/hackathon topic links, analysis jobs, NL confirmations, and feedback notes. |
+| `AI` | Workers AI | Runs LLM intent classification, hackathon extraction, feedback synthesis, and Whisper speech-to-text for voice notes. |
+| `BROWSER` | Browser Rendering | Renders JS-heavy hackathon pages when static fetch is insufficient. |
+| `HACKATHON_QUEUE` | Queue | Decouples `/hackathon <url>` requests from long-running fetch/LLM extraction jobs. |
+
+## Security & PII Model
+
+- **Webhook authentication**: Both Telegram and GitHub webhooks use `timingSafeCompare` (`src/adapters/crypto/timing-safe-compare.ts`) before parsing payloads.
+- **PII encryption**: Sensitive member profile fields are encrypted at rest with AES-GCM-256 using `PII_KEYRING` (`src/adapters/crypto/key-ring.ts`, `aes-gcm-cipher.ts`). See [docs/key-backup.md](key-backup.md).
+- **Safe logging**: `src/adapters/log/safe-logger.ts` emits structured logs with allowlisted fields only—no user text, secrets, or raw payloads.
+
+## Database Migrations
+
+SQL migrations live in `migrations/` and are applied sequentially:
+
+1. `0001_init.sql` — Core teams, members, memberships, encrypted profiles, and audit log.
+2. `0002_github_alerts.sql` — GitHub org claims and repo-to-topic links.
+3. `0003_hackathon_analysis.sql` — Hackathon analyses, async job state, and daily quotas.
+4. `0004_hackathon_participation.sql` — Participation tracking and topic links.
+5. `0005_natural_language_text.sql` — NL classification quotas and pending confirmation state.
+6. `0006_feedback_inbox.sql` — `feedback_notes` table for mobile/voice feedback capture and synthesis.

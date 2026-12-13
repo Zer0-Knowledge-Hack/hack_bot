@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a bug, unexpected error, or regression in hack_bot
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. **Never paste tokens, secrets, `PII_KEYRING`, or raw user PII in issues.**
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Telegram Webhook / Commands
+        - Natural Language / Voice (STT)
+        - Feedback Inbox
+        - GitHub Webhook / Alerts
+        - Hackathon Analysis / Queue
+        - D1 / Migrations
+        - CI / Deploy / Config
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the error or unexpected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Commands, webhook payload type, or steps to trigger the issue.
+      placeholder: |
+        1. Run '...'
+        2. Send '...'
+        3. Observe error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Safe Logs / Error Code
+      description: Paste `safe-logger` output, `errorCode`, or Vitest failure output (redact any sensitive values).
+      render: shell
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - Production (Cloudflare Workers)
+        - Local (`wrangler dev`)
+        - Test (`vitest` / Miniflare)
+    validations:
+      required: true
