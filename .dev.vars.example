@@ -11,6 +11,3 @@ PII_KEYRING={"active":1,"keys":{"1":"REPLACE_WITH_BASE64_32B_KEY"}}
 BOT_INFO={}
 # Optional override; wrangler.jsonc vars already set NL_MODEL_PRIMARY for local/deploy.
 # NL_MODEL_PRIMARY=@cf/zai-org/glm-4.7-flash
-# ClickUp MCP consumer key (32+ random characters), the same value registered
-# in the clickup-mcp MCP_CONSUMERS secret. Unset disables ClickUp features only.
-# CLICKUP_MCP_KEY=REPLACE_WITH_RANDOM_KEY
