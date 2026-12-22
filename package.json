@@ -15,7 +15,7 @@
   "dependencies": {
     "@cloudflare/puppeteer": "1.4.0",
     "@modelcontextprotocol/client": "^2.5.0",
-    "grammy": "1.46.0",
+    "grammy": "1.48.0",
     "hono": "4.13.8"
   },
   "devDependencies": {
