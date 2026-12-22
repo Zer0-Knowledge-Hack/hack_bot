@@ -8,22 +8,34 @@ import type { TeamId } from "../../domain/ids";
 import type {
   ChatPublisher,
   Clock,
+  FeedbackRepo,
+  IdGen,
   Logger,
   MemberRepo,
   MembershipRepo,
+  NlConfirmationRepo,
+  RepoTopicLinkRepo,
   TaskTracker,
   TrackerAccounts,
   TrackerSettingsRepo,
 } from "../../domain/ports";
-import { listMyTasks } from "../../domain/usecases/list-my-tasks";
+import { confirmSummaryFor } from "../../domain/nl/confirm-summary";
+import { joinLinesWithinLimit } from "../../domain/text-limit";
+import { listMyTasks, resolveTeamWorkspace } from "../../domain/usecases/list-my-tasks";
+import { proposeTask } from "../../domain/usecases/propose-task";
+import { createNlConfirmation } from "../../domain/usecases/resolve-nl-confirmation";
 import { formatMyTasks } from "./clickup-format";
 import { runCommand, type DomainErrorReplies } from "./command-outcome";
-import { clickupCopy, commonCopy, teamResolutionCopy } from "./copy";
+import { clickupCopy, commonCopy, nlConfirmCopy, teamResolutionCopy } from "./copy";
 import { isPrivateChat } from "./team-picker";
 
 export interface ClickUpCommandDeps {
   taskTracker?: TaskTracker;
   trackerAccounts?: TrackerAccounts;
+  feedbackRepo?: FeedbackRepo;
+  repoTopicLinkRepo: RepoTopicLinkRepo;
+  nlConfirmationRepo: NlConfirmationRepo;
+  idGen: IdGen;
   trackerSettingsRepo?: TrackerSettingsRepo;
   memberRepo: MemberRepo;
   membershipRepo: MembershipRepo;
@@ -34,6 +46,9 @@ export interface ClickUpCommandDeps {
   resolveTeam(ctx: Context, event: string): Promise<TeamId | null>;
 }
 
+// What a feedback note id (or its listed prefix) looks like.
+const NOTE_REF = /^[0-9a-f][0-9a-f-]{5,35}$/i;
+
 // The code format the callback page shows.
 const CODE = /^\s*[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\s*$/i;
 
@@ -42,6 +57,7 @@ export const trackerErrorReplies: DomainErrorReplies = {
   TrackerNotConnectedError: clickupCopy.connectFirst,
   TrackerRateLimitedError: clickupCopy.rateLimited,
   TrackerUnavailableError: clickupCopy.unavailable,
+  TrackerWriteUncertainError: clickupCopy.writeUncertain,
 };
 
 interface TeamActionContext {
@@ -179,6 +195,93 @@ export function registerClickUpCommands(bot: Bot, deps: ClickUpCommandDeps): voi
       }
       await settings.setWorkspace(teamId, found.id, deps.clock.now());
       await ctx.reply(clickupCopy.workspaceSet(found.name));
+    });
+  });
+
+  bot.command("clickup_list", async (ctx) => {
+    if (!isPrivateChat(ctx)) {
+      await ctx.reply(clickupCopy.continuePrivate);
+      return;
+    }
+    await teamAction(ctx, "clickup-list", async ({ tracker, settings, teamId, userId }) => {
+      if (!(await isAdmin(teamId, userId))) {
+        await ctx.reply(clickupCopy.adminOnly);
+        return;
+      }
+      const workspace = await resolveTeamWorkspace(
+        { teamId, telegramUserId: userId },
+        { taskTracker: tracker, trackerSettingsRepo: settings },
+      );
+      if (workspace.kind !== "ok") {
+        await ctx.reply(formatMyTasks(workspace));
+        return;
+      }
+      const lists = (await tracker.listTaskLists(userId, workspace.workspaceId)).map((list) => ({
+        id: list.id,
+        name: list.name,
+        path: [list.space, list.folder, list.name].filter(Boolean).join(" / "),
+      }));
+      const wanted = ctx.match.trim();
+      if (!wanted) {
+        const lines = lists.map((list) => `${list.path} (${list.id})`);
+        await ctx.reply(clickupCopy.lists(joinLinesWithinLimit(lines, 3800, clickupCopy.noLists)));
+        return;
+      }
+      const found = pickByIdOrName(lists, wanted);
+      if (!found) {
+        await ctx.reply(clickupCopy.listNotFound);
+        return;
+      }
+      await settings.setDefaultList(
+        teamId,
+        workspace.workspaceId,
+        { id: found.id, name: found.path },
+        deps.clock.now(),
+      );
+      await ctx.reply(clickupCopy.listSet(found.path));
+    });
+  });
+
+  bot.command("task", async (ctx) => {
+    const wanted = ctx.match.trim();
+    if (!wanted) {
+      await ctx.reply(clickupCopy.taskUsage);
+      return;
+    }
+    await teamAction(ctx, "clickup-propose-task", async ({ tracker, settings, teamId, userId }) => {
+      const proposal = await proposeTask(
+        {
+          teamId,
+          telegramUserId: userId,
+          title: wanted,
+          noteRef: NOTE_REF.test(wanted) ? wanted.toLowerCase() : undefined,
+        },
+        { taskTracker: tracker, trackerSettingsRepo: settings, feedbackRepo: deps.feedbackRepo },
+      );
+      if (proposal.kind !== "ok") {
+        await ctx.reply(proposal.kind === "no-list" ? clickupCopy.noDefaultList : clickupCopy.taskUsage);
+        return;
+      }
+      const member = await deps.memberRepo.findByTelegramUserId(userId);
+      const membership = member ? await deps.membershipRepo.getByMember(teamId, member.id) : null;
+      const summary = confirmSummaryFor("create_task", proposal.slots, nlConfirmCopy.summaries);
+      if (!membership || !summary || !ctx.chat) return;
+      const created = await createNlConfirmation(
+        {
+          teamId,
+          chatId: ctx.chat.id,
+          threadId: ctx.message?.message_thread_id ?? null,
+          actorMembershipId: membership.id,
+          intent: "create_task",
+          slots: proposal.slots,
+          // Private chats do not read "sí" replies, only the buttons.
+          confirmText: isPrivateChat(ctx)
+            ? clickupCopy.confirmPrivate(summary)
+            : nlConfirmCopy.confirmPrompt(summary),
+        },
+        deps,
+      );
+      if (created.kind === "reply") await ctx.reply(created.text);
     });
   });
 

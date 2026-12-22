@@ -16,7 +16,8 @@ export type NlMutateIntentId =
   | "link_hackathon_topic"
   | "unlink_hackathon_topic"
   | "request_hackathon_analysis"
-  | "participate_hackathon";
+  | "participate_hackathon"
+  | "create_task";
 
 export function isNlMutateIntentId(intent: NlIntentId): intent is NlMutateIntentId {
   return NL_MUTATE_INTENTS.has(intent);
@@ -66,6 +67,10 @@ export function parseNlSlotsJson(raw: string): NlSlots {
     if (typeof obj.profileValue === "string") slots.profileValue = obj.profileValue;
     if (typeof obj.targetName === "string" && obj.targetName.trim() !== "") {
       slots.targetName = obj.targetName.trim();
+    }
+    for (const key of ["taskTitle", "taskDescription", "listId", "listName"] as const) {
+      const text = obj[key];
+      if (typeof text === "string" && text !== "") slots[key] = text;
     }
     if (Array.isArray(obj.pickSlugs)) {
       const pickSlugs = obj.pickSlugs.filter(

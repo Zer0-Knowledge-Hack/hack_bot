@@ -221,6 +221,9 @@ function nlCopyBag() {
     trackerErrors: trackerErrorReplies,
     tasksSentPrivately: clickupCopy.sentPrivately,
     openPrivateFirst: clickupCopy.openPrivateFirst,
+    noDefaultList: clickupCopy.noDefaultList,
+    taskNeedsTitle: clickupCopy.taskUsage,
+    noteNotFound: clickupCopy.noteNotFound,
     resolveCopy: {
       cancelled: nlConfirmCopy.cancelled,
       busy: nlConfirmCopy.busy,
@@ -236,6 +239,7 @@ function nlCopyBag() {
         AnalysisNotFoundError: hackathonCopy.noAnalysis,
         UnsafeUrlError: hackathonCopy.unsafeUrl,
         OrgNotClaimedError: repoCopy.orgNotClaimed,
+        ...trackerErrorReplies,
         DailyCapReachedError: hackathonCopy.dailyCap,
         AnalysisBusyError: hackathonCopy.busy,
         QueueSendFailedError: hackathonCopy.queueSendFailed,

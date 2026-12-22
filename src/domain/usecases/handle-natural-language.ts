@@ -46,6 +46,7 @@ import type {
   TeamRepo,
   TrackerSettingsRepo,
 } from "../ports";
+import { proposeTask } from "./propose-task";
 import { listMyTasks, type MyTasksResult } from "./list-my-tasks";
 import { listAnalyses } from "./list-analyses";
 import { listRepoLinks } from "./list-repo-links";
@@ -76,6 +77,9 @@ import { feedbackCopy, formatFeedbackDateSpan, formatShortDate } from "../copy";
 export interface NlCopyBag {
   // Task tracker replies; refusals are keyed by domain error name.
   trackerErrors?: Record<string, string>;
+  noDefaultList?: string;
+  taskNeedsTitle?: string;
+  noteNotFound?: string;
   tasksSentPrivately?: string;
   openPrivateFirst?: string;
   help: string;
@@ -683,10 +687,52 @@ async function resolveMutateSlots(
     case "participate_hackathon":
       if (!slots.slug) return { kind: "clarify", text: deps.copy.clarifySlug };
       return { kind: "ok", slots };
+    case "create_task":
+      return resolveTaskSlots(slots, ctx, deps);
     default: {
       const _exhaustive: never = intent;
       return _exhaustive;
     }
+  }
+}
+
+async function resolveTaskSlots(
+  slots: NlSlots,
+  ctx: DispatchCtx,
+  deps: HandleNaturalLanguageDeps,
+): Promise<ResolveSlotsResult> {
+  const clarify = (text: string | undefined): ResolveSlotsResult => ({
+    kind: "clarify",
+    text: text ?? deps.copy.unknown,
+  });
+  const { taskTracker, trackerSettingsRepo, feedbackRepo } = deps;
+  if (!taskTracker || !trackerSettingsRepo) return clarify(deps.copy.notConfigured);
+  try {
+    const proposal = await proposeTask(
+      {
+        teamId: ctx.teamId,
+        telegramUserId: ctx.callerTelegramUserId,
+        title: slots.taskTitle,
+        noteRef: slots.noteIds?.[0],
+      },
+      { taskTracker, trackerSettingsRepo, feedbackRepo },
+    );
+    switch (proposal.kind) {
+      case "ok":
+        return { kind: "ok", slots: proposal.slots };
+      case "no-list":
+        return clarify(deps.copy.noDefaultList);
+      case "no-title":
+        return clarify(deps.copy.taskNeedsTitle);
+      case "note-not-found":
+        return clarify(deps.copy.noteNotFound);
+    }
+  } catch (err) {
+    const errorCode = err instanceof Error ? err.name : "UnknownError";
+    const reply = deps.copy.trackerErrors?.[errorCode];
+    if (reply === undefined) throw err;
+    deps.logger.log({ event: EVENT, outcome: "refused", errorCode, teamId: ctx.teamId });
+    return clarify(reply);
   }
 }
 
