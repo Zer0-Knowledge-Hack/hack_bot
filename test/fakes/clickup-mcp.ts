@@ -1,10 +1,9 @@
-// A fake ClickUp MCP service binding: speaks just enough Streamable HTTP
-// (JSON responses, no sessions) for the official client.
+// A fake ClickUp MCP server: speaks just enough Streamable HTTP (JSON
+// responses, no sessions) for the official client.
 
 export interface FakeToolCall {
   tool: string;
   args: Record<string, unknown>;
-  user: string | null;
   authorization: string | null;
 }
 
@@ -13,7 +12,7 @@ export type FakeToolHandler = (call: FakeToolCall) => { error: string } | { resu
 
 export interface FakeClickUpMcp {
   calls: FakeToolCall[];
-  requests: Array<{ url: string; user: string | null; authorization: string | null }>;
+  requests: Array<{ url: string; authorization: string | null }>;
   fetch(request: Request): Promise<Response>;
 }
 
@@ -27,9 +26,8 @@ export function fakeClickUpMcp(
     calls,
     requests,
     async fetch(request: Request): Promise<Response> {
-      const user = request.headers.get("X-MCP-User");
       const authorization = request.headers.get("Authorization");
-      requests.push({ url: request.url, user, authorization });
+      requests.push({ url: request.url, authorization });
       if (options.httpStatus) return new Response("nope", { status: options.httpStatus });
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const message = (await request.json()) as {
@@ -50,7 +48,6 @@ export function fakeClickUpMcp(
         const call = {
           tool: message.params?.name ?? "",
           args: message.params?.arguments ?? {},
-          user,
           authorization,
         };
         calls.push(call);

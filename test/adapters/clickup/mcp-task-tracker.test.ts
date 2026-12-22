@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createClickUpTaskTracker } from "../../../src/adapters/clickup/mcp-task-tracker";
 import {
-  TrackerConfirmationError,
   TrackerNotConnectedError,
   TrackerRateLimitedError,
   TrackerUnavailableError,
@@ -9,47 +8,55 @@ import {
 } from "../../../src/domain/errors";
 import { fakeClickUpMcp, type FakeToolHandler } from "../../fakes/clickup-mcp";
 
-const KEY = "k".repeat(32);
-
 function make(handler: FakeToolHandler, options?: Parameters<typeof fakeClickUpMcp>[1]) {
   const server = fakeClickUpMcp(handler, options);
-  return { server, tracker: createClickUpTaskTracker({ binding: server, key: KEY }) };
+  const tracker = createClickUpTaskTracker({
+    serverUrl: "https://mcp.example",
+    accessToken: async (telegramUserId) => `token-of-${telegramUserId}`,
+    fetch: (request) => server.fetch(request),
+  });
+  return { server, tracker };
 }
 
 const failing = (error: string) => make(() => ({ error })).tracker;
 
 describe("ClickUp MCP task tracker", () => {
-  it("identifies the caller by Telegram user id on every request", async () => {
+  it("uses the caller's own access token on every request", async () => {
     const { server, tracker } = make(() => ({ result: { id: 7, username: "ana" } }));
 
     await expect(tracker.currentUser(42)).resolves.toEqual({ id: 7, username: "ana" });
 
     expect(server.requests.length).toBeGreaterThan(1);
     for (const request of server.requests) {
-      expect(request.url).toBe("https://clickup-mcp/mcp");
-      expect(request.user).toBe("telegram:42");
-      expect(request.authorization).toBe(`Bearer ${KEY}`);
+      expect(request.url).toBe("https://mcp.example/mcp");
+      expect(request.authorization).toBe("Bearer token-of-42");
     }
   });
 
-  it("maps a not-connected answer to a domain error carrying the link", async () => {
-    const tracker = failing(
-      "ClickUp account not connected. Ask the user to open this link within 10 minutes, authorize, and send back here the confirmation code the page shows: https://app.clickup.com/api?client_id=x&state=y",
-    );
+  it("sends nothing when the caller has no token", async () => {
+    const server = fakeClickUpMcp(() => ({ result: {} }));
+    const tracker = createClickUpTaskTracker({
+      serverUrl: "https://mcp.example",
+      accessToken: async () => {
+        throw new TrackerNotConnectedError();
+      },
+      fetch: (request) => server.fetch(request),
+    });
 
-    const err = await tracker.currentUser(1).catch((e: unknown) => e);
-
-    expect(err).toBeInstanceOf(TrackerNotConnectedError);
-    expect((err as TrackerNotConnectedError).connectUrl).toBe(
-      "https://app.clickup.com/api?client_id=x&state=y",
-    );
-    expect((err as Error).message).not.toContain("https://");
+    await expect(tracker.currentUser(1)).rejects.toBeInstanceOf(TrackerNotConnectedError);
+    expect(server.requests).toEqual([]);
   });
 
-  it("treats a ClickUp 401 as not connected", async () => {
-    await expect(failing("ClickUp 401: Token invalid.").currentUser(1)).rejects.toBeInstanceOf(
-      TrackerNotConnectedError,
-    );
+  it("treats a lost or refused ClickUp login as not connected", async () => {
+    for (const error of [
+      "ClickUp 401: Token invalid.",
+      "The ClickUp login is gone. Ask the user to reconnect this server in their MCP client.",
+      "ClickUp no longer accepts this login. Ask the user to reconnect this server in their MCP client.",
+    ]) {
+      await expect(failing(error).currentUser(1)).rejects.toBeInstanceOf(TrackerNotConnectedError);
+    }
+    const { tracker } = make(() => ({ result: [] }), { httpStatus: 401 });
+    await expect(tracker.listWorkspaces(1)).rejects.toBeInstanceOf(TrackerNotConnectedError);
   });
 
   it("maps a 429 to a rate limit error", async () => {
@@ -58,22 +65,14 @@ describe("ClickUp MCP task tracker", () => {
     );
   });
 
-  it("maps other failures and a refused key to unavailable", async () => {
+  it("maps other failures to unavailable, and an HTTP 429 to a rate limit", async () => {
     await expect(failing("ClickUp 500: boom.").listWorkspaces(1)).rejects.toBeInstanceOf(
       TrackerUnavailableError,
     );
-    const { tracker } = make(() => ({ result: [] }), { httpStatus: 401 });
-    await expect(tracker.listWorkspaces(1)).rejects.toBeInstanceOf(TrackerUnavailableError);
-  });
-
-  it("maps a refused confirmation code", async () => {
-    await expect(
-      failing("Wrong confirmation code. Too many wrong codes discard the pending connection.")
-        .confirmConnection(1, "ABCDE-12345"),
-    ).rejects.toBeInstanceOf(TrackerConfirmationError);
-    await expect(
-      failing("There is no pending connection to confirm: it expired.").confirmConnection(1, "ABCDE-12345"),
-    ).rejects.toBeInstanceOf(TrackerConfirmationError);
+    const down = make(() => ({ result: [] }), { httpStatus: 503 });
+    await expect(down.tracker.listWorkspaces(1)).rejects.toBeInstanceOf(TrackerUnavailableError);
+    const limited = make(() => ({ result: [] }), { httpStatus: 429 });
+    await expect(limited.tracker.listWorkspaces(1)).rejects.toBeInstanceOf(TrackerRateLimitedError);
   });
 
   it("lists open tasks assigned to the given user only", async () => {

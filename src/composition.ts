@@ -24,7 +24,10 @@ import { createD1ProfileRepo } from "./adapters/d1/profile-repo";
 import { createD1RepoTopicLinkRepo } from "./adapters/d1/repo-topic-link-repo";
 import { createD1TeamRepo } from "./adapters/d1/team-repo";
 import { createSafeLogger } from "./adapters/log/safe-logger";
+import { createClickUpAccessTokens } from "./adapters/clickup/access-tokens";
 import { createClickUpTaskTracker } from "./adapters/clickup/mcp-task-tracker";
+import { createClickUpOAuth } from "./adapters/clickup/oauth";
+import { createD1ClickUpConnectionRepo } from "./adapters/d1/clickup-connection-repo";
 import { createTelegramAlertSender } from "./adapters/telegram/alert-sender";
 import { createBot } from "./adapters/telegram/bot";
 import { createTelegramChatPublisher } from "./adapters/telegram/chat-publisher";
@@ -90,12 +93,43 @@ function parseBotInfo(raw: string): UserFromGetMe {
   return parsed as UserFromGetMe;
 }
 
-// Fail closed: without both the binding and the key there is no tracker, and
-// only the ClickUp features report "not configured".
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const httpFetch = (request: Request) => fetch(request);
+
+function httpsUrl(value: string | undefined): URL | undefined {
+  const text = value?.trim() ?? "";
+  return URL.canParse(text) && text.startsWith("https://") ? new URL(text) : undefined;
+}
+
+// Fail closed: without both URLs there is no ClickUp login, and only the
+// ClickUp features report "not configured".
+function buildClickUp(env: Env) {
+  const server = httpsUrl(env.CLICKUP_MCP_URL);
+  const bot = httpsUrl(env.BOT_PUBLIC_URL);
+  if (!server || !bot) return undefined;
+  const oauth = createClickUpOAuth({
+    serverUrl: server.origin,
+    redirectUri: `${bot.origin}/clickup/callback`,
+    fetch: httpFetch,
+  });
+  const tokens = createClickUpAccessTokens({
+    repo: createD1ClickUpConnectionRepo(env.DB),
+    cipher: getOrBuildCipher(env.PII_KEYRING),
+    oauth,
+    clock,
+    sleep,
+  });
+  return { serverUrl: server.origin, oauth, tokens };
+}
+
 export function buildTaskTracker(env: Env): TaskTracker | undefined {
-  const key = env.CLICKUP_MCP_KEY?.trim();
-  if (!env.CLICKUP_MCP || !key) return undefined;
-  return createClickUpTaskTracker({ binding: env.CLICKUP_MCP, key });
+  const clickUp = buildClickUp(env);
+  if (!clickUp) return undefined;
+  return createClickUpTaskTracker({
+    serverUrl: clickUp.serverUrl,
+    accessToken: clickUp.tokens.get,
+    fetch: httpFetch,
+  });
 }
 
 export function buildBot(env: Env) {
@@ -144,7 +178,7 @@ export function buildBot(env: Env) {
     analysisJobQueue,
     chatPublisher: createTelegramChatPublisher(bot.api),
     forumTopicManager: createTelegramForumTopicManager(bot.api),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep,
     clock,
     idGen,
     logger,

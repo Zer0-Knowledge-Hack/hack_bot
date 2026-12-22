@@ -38,6 +38,13 @@ npm test
 | `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` from `wrangler.jsonc`. |
 | `npm run deploy` | Deploy Worker (`wrangler deploy`). |
 
+## ClickUp setup
+
+ClickUp features go through a [clickup-mcp](docs/architecture.md#clickup) server, which may live in another Cloudflare account:
+
+1. On the server, set `MCP_LOGIN_WORKSPACES` and `MCP_LOGIN_PROFILE=full`.
+2. Set the GitHub Actions repository variables `CLICKUP_MCP_URL` (the server's public URL) and `BOT_PUBLIC_URL` (this Worker's public URL); the deploy passes them to the Worker. Both must be HTTPS; while either is blank only ClickUp features are disabled.
+
 ## HTTP Endpoints
 
 - `GET /health` — Health check (`{ "status": "ok" }`).

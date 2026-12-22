@@ -14,6 +14,8 @@ describe("migrations/0001_init.sql", () => {
     const names = rows.results.map((r) => r.name);
     expect(names).toEqual([
       "audit_log",
+      // clickup_connections: migrations/0007_clickup_oauth.sql
+      "clickup_connections",
       "dm_selections",
       // feedback_notes: migrations/0006_feedback_inbox.sql
       "feedback_notes",

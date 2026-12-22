@@ -15,6 +15,7 @@ Domain Use Cases & Ports (src/domain/)
         ▲
         │  implements ports
 Adapters (src/adapters/)
+  ├── clickup/   ClickUp MCP server: OAuth client, per-user tokens, TaskTracker
   ├── d1/        D1 repositories, quotas, audit log
   ├── telegram/  grammY bot, commands, NL & voice handlers, forum topics
   ├── github/    HMAC signature verification, event mapper, repo metadata
@@ -60,3 +61,12 @@ SQL migrations live in `migrations/` and are applied sequentially:
 4. `0004_hackathon_participation.sql` — Participation tracking and topic links.
 5. `0005_natural_language_text.sql` — NL classification quotas and pending confirmation state.
 6. `0006_feedback_inbox.sql` — `feedback_notes` table for mobile/voice feedback capture and synthesis.
+7. `0007_clickup_oauth.sql` — `clickup_connections`, one encrypted ClickUp login per Telegram user.
+
+## ClickUp
+
+The domain sees only the `TaskTracker` port. The bot is a public OAuth client of the [clickup-mcp](https://github.com/Zer0-Knowledge-Hack/clickup-mcp) server, like any other agent, over public HTTPS (`CLICKUP_MCP_URL`, `BOT_PUBLIC_URL`; no new secret).
+
+- `src/adapters/clickup/oauth.ts` — dynamic client registration, PKCE S256, code and refresh grants.
+- `src/adapters/clickup/access-tokens.ts` — tokens encrypted with `PII_KEYRING`. Refresh tokens rotate and reuse revokes the login, so a lease in D1 lets only one request refresh.
+- `src/adapters/clickup/mcp-task-tracker.ts` — `@modelcontextprotocol/client` with the caller's own access token and a fixed list of tools. A write without a definite answer is never retried.
