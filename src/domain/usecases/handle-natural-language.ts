@@ -11,6 +11,7 @@ import {
   IntentClassificationError,
   LlmQuotaExceededError,
   NotFoundError,
+  PublishFailedError,
   UnauthorizedError,
 } from "../errors";
 import { asMembershipId, type MembershipId, type TeamId } from "../ids";
@@ -41,8 +42,11 @@ import type {
   NlConfirmationRepo,
   ProfileRepo,
   RepoTopicLinkRepo,
+  TaskTracker,
   TeamRepo,
+  TrackerSettingsRepo,
 } from "../ports";
+import { listMyTasks, type MyTasksResult } from "./list-my-tasks";
 import { listAnalyses } from "./list-analyses";
 import { listRepoLinks } from "./list-repo-links";
 import { readProfiles } from "./read-profiles";
@@ -70,6 +74,10 @@ import { archiveFeedback } from "./archive-feedback";
 import { feedbackCopy, formatFeedbackDateSpan, formatShortDate } from "../copy";
 
 export interface NlCopyBag {
+  // Task tracker replies; refusals are keyed by domain error name.
+  trackerErrors?: Record<string, string>;
+  tasksSentPrivately?: string;
+  openPrivateFirst?: string;
   help: string;
   unknown: string;
   notConfigured: string;
@@ -140,6 +148,9 @@ export interface HandleNaturalLanguageDeps extends Omit<ResolveNlConfirmationDep
   feedbackSynthesizer?: FeedbackSynthesizer;
   formatFeedbackList?: (notes: FeedbackNote[]) => string;
   formatFeedbackSummary?: (summary: SynthesizedFeedbackSummary) => string;
+  taskTracker?: TaskTracker;
+  trackerSettingsRepo?: TrackerSettingsRepo;
+  formatMyTasks?: (result: MyTasksResult) => string;
 }
 
 export type HandleNaturalLanguageResult =
@@ -458,6 +469,24 @@ async function dispatchIntent(
         const copyFn = deps.copy.feedbackArchived ?? feedbackCopy.archived;
         return { kind: "reply", text: copyFn(result.updatedCount) };
       }
+      case "list_my_tasks": {
+        const { taskTracker, trackerSettingsRepo, formatMyTasks } = deps;
+        if (!taskTracker || !trackerSettingsRepo || !formatMyTasks) {
+          return { kind: "reply", text: deps.copy.notConfigured };
+        }
+        const result = await listMyTasks(
+          { teamId: ctx.teamId, telegramUserId: ctx.callerTelegramUserId },
+          { taskTracker, trackerSettingsRepo },
+        );
+        // Natural language is only read in groups, and tasks are personal.
+        try {
+          await deps.chatPublisher.post(ctx.callerTelegramUserId, null, formatMyTasks(result));
+        } catch (err) {
+          if (!(err instanceof PublishFailedError)) throw err;
+          return { kind: "reply", text: deps.copy.openPrivateFirst ?? deps.copy.unknown };
+        }
+        return { kind: "reply", text: deps.copy.tasksSentPrivately ?? deps.copy.unknown };
+      }
       default:
         return { kind: "reply", text: deps.copy.unknown };
     }
@@ -730,6 +759,11 @@ function mapReadError(
   deps: HandleNaturalLanguageDeps,
 ): HandleNaturalLanguageResult {
   const errorCode = err instanceof Error ? err.name : "UnknownError";
+  const trackerReply = deps.copy.trackerErrors?.[errorCode];
+  if (trackerReply !== undefined) {
+    deps.logger.log({ event: EVENT, outcome: "refused", errorCode, teamId, reason: `intent:${intent}` });
+    return { kind: "reply", text: trackerReply };
+  }
   if (err instanceof UnauthorizedError) {
     deps.logger.log({
       event: EVENT,

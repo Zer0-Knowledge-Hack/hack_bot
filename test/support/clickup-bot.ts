@@ -3,7 +3,8 @@ import type { Update } from "grammy/types";
 import { registerClickUpCommands } from "../../src/adapters/telegram/clickup-commands";
 import { createSafeLogger } from "../../src/adapters/log/safe-logger";
 import { asMemberId, asMembershipId, asTeamId } from "../../src/domain/ids";
-import type { TaskTracker, TrackerAccounts } from "../../src/domain/ports";
+import type { TeamId } from "../../src/domain/ids";
+import type { TaskTracker, TrackerAccounts, TrackerSettings, TrackerSettingsRepo } from "../../src/domain/ports";
 import { fakeChatPublisher, fakeClock, fakeMemberRepo, fakeMembershipRepo } from "../fakes";
 
 export const TEAM = asTeamId("team-1");
@@ -46,6 +47,19 @@ export function fakeTrackerAccounts(overrides: Partial<TrackerAccounts> = {}) {
   });
 }
 
+export function fakeTrackerSettingsRepo(): TrackerSettingsRepo {
+  const rows = new Map<TeamId, TrackerSettings>();
+  return {
+    get: async (teamId) => rows.get(teamId) ?? null,
+    setWorkspace: async (teamId, workspaceId) => {
+      rows.set(teamId, { workspaceId, listId: null, listName: null });
+    },
+    setDefaultList: async (teamId, workspaceId, list) => {
+      rows.set(teamId, { workspaceId, listId: list.id, listName: list.name });
+    },
+  };
+}
+
 export async function makeClickUpBot(
   options: {
     tracker?: TaskTracker;
@@ -76,12 +90,14 @@ export async function makeClickUpBot(
 
   const tracker = options.tracker ?? fakeTaskTracker();
   const chatPublisher = fakeChatPublisher();
+  const trackerSettingsRepo = fakeTrackerSettingsRepo();
   registerClickUpCommands(bot, {
     taskTracker: options.configured === false ? undefined : tracker,
     trackerAccounts: options.configured === false ? undefined : (options.accounts ?? fakeTrackerAccounts()),
     membershipRepo,
     memberRepo,
     chatPublisher,
+    trackerSettingsRepo,
     clock: fakeClock(),
     logger: createSafeLogger(),
     resolveTeam: async () => TEAM,
@@ -104,5 +120,5 @@ export async function makeClickUpBot(
     } as Update);
   };
 
-  return { send, replies, tracker, chatPublisher };
+  return { send, replies, tracker, trackerSettingsRepo, chatPublisher };
 }

@@ -45,6 +45,7 @@ For bug reports, issues, user feedback, or observations (e.g. "anota este bug en
 For listing feedback/bugs (e.g. "listar feedback", "qué bugs hay pendientes"), use intent "list_feedback", with slots: repo (optional).
 For summarizing feedback/bugs (e.g. "resumen del feedback", "sintetizar notas de puls3"), use intent "summarize_feedback", with slots: repo (optional).
 For archiving/triaging feedback (e.g. "marcar feedback como procesado", "archivar notas"), use intent "archive_feedback".
+For the sender's own pending work (e.g. "qué tengo pendiente", "mis tareas"), use intent "list_my_tasks".
 For hackathon names in natural language (e.g. "BNB Chain", "Meta VR"), put the human name in targetName — do NOT invent slugs.
 In a forum topic, "esta/este hackathon" with no name → unlink_hackathon_topic or link_hackathon_topic with empty slug/targetName (topic context).
 If unsure, use intent "unknown" with low confidence. Never invent intents.`;

@@ -509,3 +509,22 @@ export interface TaskTracker {
     task: { listId: string; name: string; description?: string },
   ): Promise<{ name: string; url: string }>;
 }
+
+// Per-team task tracker configuration. The default list belongs to the chosen
+// workspace, so changing the workspace clears it.
+export interface TrackerSettings {
+  workspaceId: string;
+  listId: string | null;
+  listName: string | null;
+}
+
+export interface TrackerSettingsRepo {
+  get(teamId: TeamId): Promise<TrackerSettings | null>;
+  setWorkspace(teamId: TeamId, workspaceId: string, now: number): Promise<void>;
+  setDefaultList(
+    teamId: TeamId,
+    workspaceId: string,
+    list: { id: string; name: string },
+    now: number,
+  ): Promise<void>;
+}

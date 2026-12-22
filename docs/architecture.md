@@ -64,6 +64,7 @@ SQL migrations live in `migrations/` and are applied sequentially:
 6. `0006_feedback_inbox.sql` — `feedback_notes` table for mobile/voice feedback capture and synthesis.
 7. `0007_clickup_oauth.sql` — `clickup_connections`, one encrypted ClickUp login per Telegram user.
 8. `0008_clickup_connect.sql` — `clickup_clients` (the bot's registration) and `clickup_pending` (connections awaiting their code).
+9. `0009_clickup_team_settings.sql` — `clickup_team_settings`, the team's ClickUp Workspace and default list.
 
 ## ClickUp
 
@@ -73,3 +74,4 @@ The domain sees only the `TaskTracker` port. The bot is a public OAuth client of
 - `src/adapters/clickup/access-tokens.ts` — tokens encrypted with `PII_KEYRING`. Refresh tokens rotate and reuse revokes the login, so a lease in D1 lets only one request refresh.
 - `src/adapters/clickup/mcp-task-tracker.ts` — `@modelcontextprotocol/client` with the caller's own access token and a fixed list of tools. A write without a definite answer is never retried.
 - `src/adapters/clickup/accounts.ts` — connect and disconnect behind the `TrackerAccounts` port. `/clickup` (private chat) sends the authorization link; the callback keeps the tokens pending and shows a code that the same Telegram user must send back, so a forwarded link cannot connect someone else's account. Link and code are single use, last 10 minutes and are stored hashed.
+- `src/domain/usecases/list-my-tasks.ts` — the caller's open tasks in the team's Workspace (chosen once by an admin when the account sees several), delivered to the caller's private chat.

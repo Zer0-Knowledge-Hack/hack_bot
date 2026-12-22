@@ -27,6 +27,7 @@ import { createSafeLogger } from "./adapters/log/safe-logger";
 import { createClickUpAccessTokens } from "./adapters/clickup/access-tokens";
 import { createClickUpAccounts } from "./adapters/clickup/accounts";
 import { createD1ClickUpConnectRepo } from "./adapters/d1/clickup-connect-repo";
+import { createD1TrackerSettingsRepo } from "./adapters/d1/clickup-settings-repo";
 import { createClickUpTaskTracker } from "./adapters/clickup/mcp-task-tracker";
 import { createClickUpOAuth } from "./adapters/clickup/oauth";
 import { createD1ClickUpConnectionRepo } from "./adapters/d1/clickup-connection-repo";
@@ -193,6 +194,7 @@ export function buildBot(env: Env) {
     nlModelPrimary,
     taskTracker: clickUp?.tracker,
     trackerAccounts: clickUp?.accounts,
+    trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
     feedbackRepo,
     speechToText,
     voiceDownloader,

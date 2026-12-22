@@ -47,3 +47,16 @@ The system MUST handle the authorization link and the confirmation code in priva
 #### Scenario: Disconnect
 - **WHEN** a member sends `/clickup_disconnect` in private chat
 - **THEN** the stored tokens and any pending connection are deleted
+
+### Requirement: List own open tasks
+
+`/mytasks` and the `list_my_tasks` read intent MUST list only open tasks assigned to the caller, with status, due date and link, delivered to the caller's private chat, cut within the Telegram limit with a notice that there are more. The intent needs no confirmation.
+
+#### Scenario: Not connected
+- **WHEN** the caller has not connected an account
+- **THEN** the system explains how to connect
+
+#### Scenario: Several workspaces
+- **WHEN** the caller's account sees several workspaces and the team has none stored
+- **THEN** the system asks an admin to choose one with `/clickup_workspace`
+- **AND** stores the choice per team
