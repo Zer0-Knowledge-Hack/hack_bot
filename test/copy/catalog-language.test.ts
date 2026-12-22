@@ -10,6 +10,8 @@ import {
 } from "../../src/domain/copy";
 import {
   commonCopy,
+  clickupCopy,
+  clickupPageCopy,
   dataChannelCopy,
   hackathonCopy,
   joinCopy,
@@ -82,6 +84,8 @@ const CATALOGS: Array<[string, Catalog]> = [
   ["nlCopy", nlCopy as unknown as Catalog],
   ["nlConfirmButtons", nlConfirmButtons as unknown as Catalog],
   ["nlConfirmCopy", nlConfirmCopy as unknown as Catalog],
+  ["clickupCopy", clickupCopy as unknown as Catalog],
+  ["clickupPageCopy", clickupPageCopy as unknown as Catalog],
 ];
 
 describe("copy catalogs are Spanish", () => {

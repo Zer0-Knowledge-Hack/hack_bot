@@ -199,3 +199,27 @@ export const nlConfirmCopy = {
     participate_hackathon: (slug: string) => `participar en ${slug}`,
   },
 };
+
+export const clickupCopy = {
+  notConfigured: "ClickUp no está configurado.",
+  continuePrivate: "Continúa en un chat privado conmigo.",
+  connectLink: (url: string) =>
+    `Abre este enlace para conectar tu cuenta de ClickUp (dura 10 minutos y sirve una vez):\n${url}\nDespués envíame aquí el código que te muestre la página.`,
+  connected: "Tu cuenta de ClickUp quedó conectada.",
+  alreadyConnected: (username: string) =>
+    `Ya estás conectado a ClickUp como ${username}. Usa /clickup_disconnect para desconectarte.`,
+  disconnected: "Desconecté tu cuenta de ClickUp. Usa /clickup para volver a conectarla.",
+  badCode:
+    "Ese código es incorrecto o ya venció. Tu cuenta no quedó conectada; usa /clickup para pedir un enlace nuevo.",
+  connectFirst: "Primero conecta tu cuenta: abre un chat privado conmigo y envía /clickup.",
+  rateLimited: "ClickUp está limitando las solicitudes. Inténtalo en un minuto.",
+  unavailable: "No pude comunicarme con ClickUp. Inténtalo más tarde.",
+};
+
+// The callback page of the ClickUp login.
+export const clickupPageCopy = {
+  title: "Código de confirmación",
+  sendCode: "Envía este código al bot, en tu chat privado, en los próximos 10 minutos:",
+  failedTitle: "No se pudo conectar",
+  failed: "El enlace ya se usó o venció. Vuelve al bot y envía /clickup.",
+};

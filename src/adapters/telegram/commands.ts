@@ -19,6 +19,8 @@ import type {
   Clock,
   DmSelectionRepo,
   FeedbackRepo,
+  TaskTracker,
+  TrackerAccounts,
   GithubOrgClaimRepo,
   IdGen,
   IntentClassifier,
@@ -39,6 +41,7 @@ import type { CallerLocation } from "./context";
 import { runCommand } from "./command-outcome";
 import { InlineKeyboard } from "grammy";
 import { isPrivateChat, registerTeamPicker } from "./team-picker";
+import { registerClickUpCommands } from "./clickup-commands";
 import { registerNaturalLanguage } from "./natural-language";
 import { registerHackathonCommands } from "./hackathon-commands";
 import type { HackathonCommandDeps } from "./hackathon-commands";
@@ -90,6 +93,8 @@ export interface CommandDeps extends HackathonCommandDeps {
   nlConfirmationRepo: NlConfirmationRepo;
   intentClassifier: IntentClassifier;
   nlModelPrimary: string;
+  taskTracker?: TaskTracker;
+  trackerAccounts?: TrackerAccounts;
   feedbackRepo?: FeedbackRepo;
   feedbackSynthesizer?: FeedbackSynthesizer;
   speechToText?: SpeechToText;
@@ -555,6 +560,11 @@ export function registerCommands(bot: Bot, deps: CommandDeps): void {
         return { okReply: reposReply(links), teamId };
       },
     );
+  });
+
+  registerClickUpCommands(bot, {
+    ...deps,
+    resolveTeam: (ctx, event) => resolveCommandTeam(ctx, deps, event),
   });
 
   // After slash commands so command handlers win; NL only sees leftover text.

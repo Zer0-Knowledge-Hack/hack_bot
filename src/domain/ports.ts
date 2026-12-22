@@ -484,6 +484,15 @@ export interface TrackerTaskPage {
   hasMore: boolean;
 }
 
+// The person's own login at the tracker. Same identity rule as TaskTracker.
+export interface TrackerAccounts {
+  // A single-use link the person opens to authorize.
+  startConnection(telegramUserId: number): Promise<{ url: string }>;
+  // Activates a pending login. Throws TrackerConfirmationError.
+  confirm(telegramUserId: number, code: string): Promise<void>;
+  disconnect(telegramUserId: number): Promise<void>;
+}
+
 // `telegramUserId` is the caller as Telegram authenticated them; it MUST never
 // come from message text. Every method can throw the Tracker*Error family.
 export interface TaskTracker {
