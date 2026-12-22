@@ -135,7 +135,7 @@ export const participateCopy = {
 // natural-language-text replies (design.md "Copy Table").
 export const nlCopy = {
   help:
-    "Podés hablarme en el grupo @mencionándome o respondiendo a un mensaje mío (en el chat general o en un tema). Pedime «ayuda» para ver este texto. Los comandos con / siguen funcionando (por ejemplo /hackathons).",
+    "Podés hablarme en el grupo @mencionándome o respondiendo a un mensaje mío (en el chat general o en un tema). Pedime «ayuda» para ver este texto. Los comandos con / siguen funcionando (por ejemplo /hackathons). Para ClickUp: /clickup, /mytasks y /task.",
   unknown:
     "No te entendí. Pedime «ayuda» para ver cómo hablarme, o usá un comando con /.",
   notConfigured:
@@ -197,6 +197,7 @@ export const nlConfirmCopy = {
     unlink_hackathon_topic: (slug: string) => `desvincular el hackathon ${slug} de este tema`,
     request_hackathon_analysis: "lanzar un análisis nuevo de hackathon",
     participate_hackathon: (slug: string) => `participar en ${slug}`,
+    create_task: (title: string, list: string) => `crear la tarea «${title}» en la lista «${list}»`,
   },
 };
 
@@ -231,6 +232,17 @@ export const clickupCopy = {
     "Tu cuenta de ClickUp no tiene acceso al espacio de trabajo del equipo.",
   noWorkspace: "Tu cuenta de ClickUp no tiene ningún espacio de trabajo.",
   adminOnly: "Solo un administrador del equipo puede configurar ClickUp.",
+  writeUncertain:
+    "ClickUp no respondió y no sé si la tarea se creó. Revisa ClickUp antes de volver a pedirla.",
+  noDefaultList:
+    "El equipo no tiene una lista para tareas nuevas. Un administrador puede elegirla en privado con /clickup_list.",
+  taskUsage: "Uso: /task <título o id de una nota del buzón>",
+  noteNotFound: "No encontré esa nota en el buzón.",
+  lists: (lists: string) => `Listas disponibles:\n${lists}\nElige una con /clickup_list <nombre o id>.`,
+  listSet: (name: string) => `Las tareas nuevas irán a la lista ${name}.`,
+  listNotFound: "No encontré una sola lista con ese nombre; usa su id.",
+  noLists: "No hay listas en el espacio de trabajo.",
+  confirmPrivate: (summary: string) => `¿Confirmas ${summary}?`,
 };
 
 // The callback page of the ClickUp login.

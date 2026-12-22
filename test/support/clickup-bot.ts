@@ -5,7 +5,16 @@ import { createSafeLogger } from "../../src/adapters/log/safe-logger";
 import { asMemberId, asMembershipId, asTeamId } from "../../src/domain/ids";
 import type { TeamId } from "../../src/domain/ids";
 import type { TaskTracker, TrackerAccounts, TrackerSettings, TrackerSettingsRepo } from "../../src/domain/ports";
-import { fakeChatPublisher, fakeClock, fakeMemberRepo, fakeMembershipRepo } from "../fakes";
+import {
+  fakeChatPublisher,
+  fakeClock,
+  fakeFeedbackRepo,
+  fakeIdGen,
+  fakeMemberRepo,
+  fakeMembershipRepo,
+  fakeNlConfirmationRepo,
+  fakeRepoTopicLinkRepo,
+} from "../fakes";
 
 export const TEAM = asTeamId("team-1");
 export const GROUP_ID = -100;
@@ -91,7 +100,13 @@ export async function makeClickUpBot(
   const tracker = options.tracker ?? fakeTaskTracker();
   const chatPublisher = fakeChatPublisher();
   const trackerSettingsRepo = fakeTrackerSettingsRepo();
+  const feedbackRepo = fakeFeedbackRepo();
+  const nlConfirmationRepo = fakeNlConfirmationRepo();
   registerClickUpCommands(bot, {
+    feedbackRepo,
+    repoTopicLinkRepo: fakeRepoTopicLinkRepo(),
+    nlConfirmationRepo,
+    idGen: fakeIdGen(),
     taskTracker: options.configured === false ? undefined : tracker,
     trackerAccounts: options.configured === false ? undefined : (options.accounts ?? fakeTrackerAccounts()),
     membershipRepo,
@@ -120,5 +135,5 @@ export async function makeClickUpBot(
     } as Update);
   };
 
-  return { send, replies, tracker, trackerSettingsRepo, chatPublisher };
+  return { send, replies, tracker, trackerSettingsRepo, chatPublisher, feedbackRepo, nlConfirmationRepo };
 }

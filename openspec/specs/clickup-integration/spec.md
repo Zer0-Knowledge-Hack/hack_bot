@@ -60,3 +60,19 @@ The system MUST handle the authorization link and the confirmation code in priva
 - **WHEN** the caller's account sees several workspaces and the team has none stored
 - **THEN** the system asks an admin to choose one with `/clickup_workspace`
 - **AND** stores the choice per team
+
+### Requirement: Create a task with confirmation
+
+`/task <title or note id>` and the `create_task` intent (text or voice) MUST propose a title and destination list and MUST create the task only after the same person confirms, under their account, replying with its link.
+
+#### Scenario: Repeated or expired confirmation
+- **WHEN** a confirmation is used twice or after it expires
+- **THEN** no second task is created
+
+#### Scenario: Unanswered write
+- **WHEN** the create request gets no definite answer
+- **THEN** it is not retried and the person is told to check ClickUp
+
+#### Scenario: No default list
+- **WHEN** the team has no default list
+- **THEN** the system explains that an admin sets it with `/clickup_list`

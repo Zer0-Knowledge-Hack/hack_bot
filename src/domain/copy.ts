@@ -146,3 +146,5 @@ export const feedbackCopy = {
     return `• (${id.slice(0, 6)}) ${prefix}${repoPart}${dateStr}: ${text}`;
   },
 };
+
+export const taskCreatedReply = (name: string, url: string): string => `Creé la tarea «${name}»: ${url}`;

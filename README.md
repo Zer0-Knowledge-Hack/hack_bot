@@ -10,7 +10,7 @@ Multi-team Telegram "team secretary" bot running on **Cloudflare Workers**, **Ho
 | **GitHub Alerts** | Org/repo linking to Telegram forum topics (`/linkrepo`, `/unlinkrepo`, `/repos`) and HMAC-verified `/github/webhook` delivery. |
 | **Hackathon Analysis** | Async URL analysis (`/hackathon`, `/hackathons`, `/unlinkhackathon`) via Cloudflare Queues, static/Puppeteer page fetching, and Workers AI extraction. |
 | **Natural Language & Feedback Inbox** | Natural language intent routing, voice-note transcription via Workers AI Whisper STT, and D1-backed feedback capture, listing, synthesis, and archiving. |
-| **ClickUp** | Per-user account connection in private chat (`/clickup`, `/clickup_disconnect`), own open tasks (`/mytasks` or natural language, delivered in private), and admin choice of the team Workspace (`/clickup_workspace`). |
+| **ClickUp** | Per-user account connection in private chat (`/clickup`, `/clickup_disconnect`), own open tasks (`/mytasks` or natural language, delivered in private), task creation with confirmation (`/task` or natural language), and admin setup (`/clickup_workspace`, `/clickup_list`). |
 
 ## Quick Start
 

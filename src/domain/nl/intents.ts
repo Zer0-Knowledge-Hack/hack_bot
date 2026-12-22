@@ -28,6 +28,7 @@ export const NL_INTENT_IDS = [
   "summarize_feedback",
   "archive_feedback",
   "list_my_tasks",
+  "create_task",
   "unknown",
 ] as const;
 
@@ -59,6 +60,7 @@ export const NL_MUTATE_INTENTS = new Set<NlIntentId>([
   "unlink_hackathon_topic",
   "request_hackathon_analysis",
   "participate_hackathon",
+  "create_task",
 ]);
 
 export type NlSlots = {
@@ -74,6 +76,11 @@ export type NlSlots = {
   since?: number;
   // Pending multi-match pick for unlink (and later other slug intents).
   pickSlugs?: string[];
+  taskTitle?: string;
+  // The fields below are set by the domain, never read from the classifier.
+  taskDescription?: string;
+  listId?: string;
+  listName?: string;
 };
 
 export interface IntentClassifierInput {
@@ -163,6 +170,9 @@ function parseSlots(raw: unknown): NlSlots {
   }
   if (typeof obj.feedbackText === "string" && obj.feedbackText.trim() !== "") {
     slots.feedbackText = obj.feedbackText.trim();
+  }
+  if (typeof obj.taskTitle === "string" && obj.taskTitle.trim() !== "") {
+    slots.taskTitle = obj.taskTitle.trim();
   }
   if (Array.isArray(obj.noteIds)) {
     const noteIds = obj.noteIds.filter(

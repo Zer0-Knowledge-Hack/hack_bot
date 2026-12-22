@@ -8,6 +8,7 @@ import {
   LastAdminError,
   NotFoundError,
   OrgNotClaimedError,
+  TrackerUnavailableError,
   UnauthorizedError,
   UnsafeUrlError,
 } from "../errors";
@@ -27,6 +28,7 @@ import type {
   ProfileRepo,
   RepoTopicLinkRepo,
   Sleep,
+  TaskTracker,
   TeamRepo,
   Logger,
 } from "../ports";
@@ -43,7 +45,7 @@ import { requestHackathonAnalysis } from "./request-hackathon-analysis";
 import { participateInHackathon } from "./participate-in-hackathon";
 import { parseRepoReference } from "../github";
 import { assertSafeUrl } from "../hackathon/url";
-import { analysisCopy } from "../copy";
+import { analysisCopy, taskCreatedReply } from "../copy";
 import type { ProfileFieldName } from "../entities";
 
 export interface ExecuteNlMutationInput {
@@ -75,6 +77,7 @@ export interface ExecuteNlMutationDeps {
   clock: Clock;
   idGen: IdGen;
   logger: Logger;
+  taskTracker?: TaskTracker;
 }
 
 export interface ExecuteNlMutationResult {
@@ -260,6 +263,19 @@ export async function executeNlMutation(
         deps,
       );
       return { replyText: result.replyText ?? "Listo." };
+    }
+    case "create_task": {
+      const { taskTitle, taskDescription, listId } = input.slots;
+      if (!deps.taskTracker || !taskTitle || !listId) {
+        throw new TrackerUnavailableError("Task tracker unavailable");
+      }
+      // The confirmation is already consumed, so this write runs at most once.
+      const task = await deps.taskTracker.createTask(input.callerTelegramUserId, {
+        listId,
+        name: taskTitle,
+        ...(taskDescription === undefined ? {} : { description: taskDescription }),
+      });
+      return { replyText: taskCreatedReply(task.name, task.url) };
     }
     default: {
       const _exhaustive: never = input.intent;

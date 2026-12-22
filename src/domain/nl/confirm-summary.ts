@@ -14,6 +14,7 @@ export interface NlConfirmSummaries {
   unlink_hackathon_topic: (slug: string) => string;
   request_hackathon_analysis: string;
   participate_hackathon: (slug: string) => string;
+  create_task: (title: string, list: string) => string;
 }
 
 // Builds a human-readable confirm action summary. Never includes profileValue.
@@ -47,6 +48,10 @@ export function confirmSummaryFor(
       return slots.url ? summaries.request_hackathon_analysis : null;
     case "participate_hackathon":
       return slots.slug ? summaries.participate_hackathon(slots.slug) : null;
+    case "create_task":
+      return slots.taskTitle && slots.listName
+        ? summaries.create_task(slots.taskTitle, slots.listName)
+        : null;
     default: {
       const _exhaustive: never = intent;
       return _exhaustive;
