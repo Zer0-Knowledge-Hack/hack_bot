@@ -27,6 +27,7 @@ export const NL_INTENT_IDS = [
   "list_feedback",
   "summarize_feedback",
   "archive_feedback",
+  "list_my_tasks",
   "unknown",
 ] as const;
 
@@ -41,6 +42,7 @@ export const NL_READ_INTENTS = new Set<NlIntentId>([
   "show_topic_hackathon",
   "list_feedback",
   "summarize_feedback",
+  "list_my_tasks",
   "unknown",
 ]);
 

@@ -19,6 +19,8 @@ describe("migrations/0001_init.sql", () => {
       // clickup_connections: migrations/0007_clickup_oauth.sql
       "clickup_connections",
       "clickup_pending",
+      // clickup_team_settings: migrations/0009_clickup_team_settings.sql
+      "clickup_team_settings",
       "dm_selections",
       // feedback_notes: migrations/0006_feedback_inbox.sql
       "feedback_notes",

@@ -21,6 +21,7 @@ import type {
   FeedbackRepo,
   TaskTracker,
   TrackerAccounts,
+  TrackerSettingsRepo,
   GithubOrgClaimRepo,
   IdGen,
   IntentClassifier,
@@ -95,6 +96,7 @@ export interface CommandDeps extends HackathonCommandDeps {
   nlModelPrimary: string;
   taskTracker?: TaskTracker;
   trackerAccounts?: TrackerAccounts;
+  trackerSettingsRepo?: TrackerSettingsRepo;
   feedbackRepo?: FeedbackRepo;
   feedbackSynthesizer?: FeedbackSynthesizer;
   speechToText?: SpeechToText;

@@ -84,7 +84,15 @@ const CATALOGS: Array<[string, Catalog]> = [
   ["nlCopy", nlCopy as unknown as Catalog],
   ["nlConfirmButtons", nlConfirmButtons as unknown as Catalog],
   ["nlConfirmCopy", nlConfirmCopy as unknown as Catalog],
-  ["clickupCopy", clickupCopy as unknown as Catalog],
+  [
+    "clickupCopy",
+    {
+      ...clickupCopy,
+      // These take lists, not the sample strings.
+      chooseWorkspace: clickupCopy.chooseWorkspace(["sample"]),
+      workspaces: clickupCopy.workspaces(["sample"]),
+    } as unknown as Catalog,
+  ],
   ["clickupPageCopy", clickupPageCopy as unknown as Catalog],
 ];
 

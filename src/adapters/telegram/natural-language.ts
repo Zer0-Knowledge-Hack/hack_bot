@@ -48,6 +48,7 @@ import {
   hackathonCopy,
   joinCopy,
   nlConfirmCopy,
+  clickupCopy,
   nlCopy,
   participateCopy,
   profileCopy,
@@ -60,6 +61,9 @@ import {
   NL_CONFIRM_OK_PREFIX,
   NL_PICK_PREFIX,
 } from "./chat-publisher";
+import { trackerErrorReplies } from "./clickup-commands";
+import { formatMyTasks } from "./clickup-format";
+import type { TaskTracker, TrackerSettingsRepo } from "../../domain/ports";
 import { isPrivateChat } from "./team-picker";
 import { callbackCallerLocation } from "./context";
 
@@ -92,6 +96,8 @@ export interface NaturalLanguageDeps {
   voiceDownloader?: VoiceDownloader;
   feedbackRepo?: FeedbackRepo;
   feedbackSynthesizer?: FeedbackSynthesizer;
+  taskTracker?: TaskTracker;
+  trackerSettingsRepo?: TrackerSettingsRepo;
 }
 
 function errorCodeOf(err: unknown): string {
@@ -212,6 +218,9 @@ function nlCopyBag() {
     feedbackEmpty: feedbackCopy.empty,
     feedbackNoSynthesis: feedbackCopy.noSynthesis,
     feedbackArchived: feedbackCopy.archived,
+    trackerErrors: trackerErrorReplies,
+    tasksSentPrivately: clickupCopy.sentPrivately,
+    openPrivateFirst: clickupCopy.openPrivateFirst,
     resolveCopy: {
       cancelled: nlConfirmCopy.cancelled,
       busy: nlConfirmCopy.busy,
@@ -415,6 +424,7 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
           formatProfiles,
           formatFeedbackList,
           formatFeedbackSummary,
+          formatMyTasks,
         },
       );
       if (result.kind === "ignore") {
@@ -510,6 +520,7 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
           formatProfiles,
           formatFeedbackList,
           formatFeedbackSummary,
+          formatMyTasks,
         },
       );
       if (result.kind === "ignore") {

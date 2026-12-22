@@ -214,6 +214,23 @@ export const clickupCopy = {
   connectFirst: "Primero conecta tu cuenta: abre un chat privado conmigo y envía /clickup.",
   rateLimited: "ClickUp está limitando las solicitudes. Inténtalo en un minuto.",
   unavailable: "No pude comunicarme con ClickUp. Inténtalo más tarde.",
+  sentPrivately: "Te lo envié por privado.",
+  openPrivateFirst: "Primero abre un chat privado conmigo y envía /start; después pídemelo de nuevo.",
+  tasksHeader: "Tus tareas abiertas:",
+  noTasks: "No tienes tareas abiertas asignadas.",
+  taskLine: (name: string, status: string | null, due: string | null, url: string) =>
+    `• ${name}${status ? ` [${status}]` : ""}${due ? ` (vence ${due})` : ""}\n  ${url}`,
+  moreInClickUp: "Hay más tareas en ClickUp.",
+  chooseWorkspace: (workspaces: string[]) =>
+    `Hay varios espacios de trabajo. Un administrador debe elegir uno en privado con /clickup_workspace <nombre o id>:\n${workspaces.join("\n")}`,
+  workspaces: (workspaces: string[]) =>
+    `Espacios de trabajo:\n${workspaces.join("\n")}\nElige uno con /clickup_workspace <nombre o id>.`,
+  workspaceSet: (name: string) => `El equipo usará el espacio de trabajo ${name}.`,
+  workspaceNotFound: "No encontré ese espacio de trabajo.",
+  workspaceUnavailable:
+    "Tu cuenta de ClickUp no tiene acceso al espacio de trabajo del equipo.",
+  noWorkspace: "Tu cuenta de ClickUp no tiene ningún espacio de trabajo.",
+  adminOnly: "Solo un administrador del equipo puede configurar ClickUp.",
 };
 
 // The callback page of the ClickUp login.
