@@ -5,7 +5,8 @@ import { mapGithubEvent } from "./adapters/github/event-mapper";
 import { verifyGithubSignature } from "./adapters/github/signature";
 import { timingSafeCompare } from "./adapters/crypto/timing-safe-compare";
 import { parseAnalysisJobMessage } from "./adapters/queue/analysis-job-message";
-import { buildBot, buildGithubRouter, buildHackathonConsumer } from "./composition";
+import { buildBot, buildClickUp, buildGithubRouter, buildHackathonConsumer } from "./composition";
+import { clickupCallbackPage } from "./adapters/http/clickup-callback-page";
 import { ConfigError } from "./config-error";
 import type { Logger } from "./domain/ports";
 import {
@@ -22,6 +23,24 @@ export const app = new Hono<{ Bindings: Env }>();
 const logger = createSafeLogger();
 
 app.get("/health", (c) => c.json({ status: "ok" }));
+
+// Where the ClickUp login sends the browser back. The query carries a one-time
+// code and state, so only the error name is logged.
+app.get("/clickup/callback", async (c) => {
+  try {
+    const clickUp = buildClickUp(c.env);
+    if (!clickUp) return c.notFound();
+    const result = await clickUp.accounts.completeCallback(new URL(c.req.url).searchParams);
+    return clickupCallbackPage(result);
+  } catch (err) {
+    logger.log({
+      event: "clickup-callback",
+      outcome: "error",
+      errorCode: err instanceof Error ? err.name : "UnknownError",
+    });
+    return clickupCallbackPage(null);
+  }
+});
 
 app.post("/telegram/webhook", async (c) => {
   const provided = c.req.header("X-Telegram-Bot-Api-Secret-Token");

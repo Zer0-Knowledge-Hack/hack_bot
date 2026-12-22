@@ -83,6 +83,11 @@ export function createD1ClickUpConnectionRepo(db: D1Database) {
       return result.meta.changes === 1;
     },
 
+    // Disconnect: whatever version is there.
+    async delete(telegramUserId: number): Promise<void> {
+      await db.prepare("DELETE FROM clickup_connections WHERE telegram_user_id = ?").bind(telegramUserId).run();
+    },
+
     async remove(telegramUserId: number, version: string): Promise<void> {
       await db
         .prepare("DELETE FROM clickup_connections WHERE telegram_user_id = ? AND version = ?")

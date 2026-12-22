@@ -25,6 +25,8 @@ import { createD1RepoTopicLinkRepo } from "./adapters/d1/repo-topic-link-repo";
 import { createD1TeamRepo } from "./adapters/d1/team-repo";
 import { createSafeLogger } from "./adapters/log/safe-logger";
 import { createClickUpAccessTokens } from "./adapters/clickup/access-tokens";
+import { createClickUpAccounts } from "./adapters/clickup/accounts";
+import { createD1ClickUpConnectRepo } from "./adapters/d1/clickup-connect-repo";
 import { createClickUpTaskTracker } from "./adapters/clickup/mcp-task-tracker";
 import { createClickUpOAuth } from "./adapters/clickup/oauth";
 import { createD1ClickUpConnectionRepo } from "./adapters/d1/clickup-connection-repo";
@@ -103,7 +105,7 @@ function httpsUrl(value: string | undefined): URL | undefined {
 
 // Fail closed: without both URLs there is no ClickUp login, and only the
 // ClickUp features report "not configured".
-function buildClickUp(env: Env) {
+export function buildClickUp(env: Env) {
   const server = httpsUrl(env.CLICKUP_MCP_URL);
   const bot = httpsUrl(env.BOT_PUBLIC_URL);
   if (!server || !bot) return undefined;
@@ -112,24 +114,23 @@ function buildClickUp(env: Env) {
     redirectUri: `${bot.origin}/clickup/callback`,
     fetch: httpFetch,
   });
-  const tokens = createClickUpAccessTokens({
-    repo: createD1ClickUpConnectionRepo(env.DB),
-    cipher: getOrBuildCipher(env.PII_KEYRING),
+  const connections = createD1ClickUpConnectionRepo(env.DB);
+  const cipher = getOrBuildCipher(env.PII_KEYRING);
+  const tokens = createClickUpAccessTokens({ repo: connections, cipher, oauth, clock, sleep });
+  const accounts = createClickUpAccounts({
+    repo: createD1ClickUpConnectRepo(env.DB),
+    connections,
+    tokens,
+    cipher,
     oauth,
     clock,
-    sleep,
   });
-  return { serverUrl: server.origin, oauth, tokens };
+  const tracker = createClickUpTaskTracker({ serverUrl: server.origin, accessToken: tokens.get, fetch: httpFetch });
+  return { accounts, tokens, tracker };
 }
 
 export function buildTaskTracker(env: Env): TaskTracker | undefined {
-  const clickUp = buildClickUp(env);
-  if (!clickUp) return undefined;
-  return createClickUpTaskTracker({
-    serverUrl: clickUp.serverUrl,
-    accessToken: clickUp.tokens.get,
-    fetch: httpFetch,
-  });
+  return buildClickUp(env)?.tracker;
 }
 
 export function buildBot(env: Env) {
@@ -162,6 +163,7 @@ export function buildBot(env: Env) {
     run: (model, inputs, options) => env.AI.run(model, inputs, options),
     modelId: nlModelPrimary,
   });
+  const clickUp = buildClickUp(env);
 
   registerCommands(bot, {
     teamRepo,
@@ -189,6 +191,8 @@ export function buildBot(env: Env) {
       modelId: nlModelPrimary,
     }),
     nlModelPrimary,
+    taskTracker: clickUp?.tracker,
+    trackerAccounts: clickUp?.accounts,
     feedbackRepo,
     speechToText,
     voiceDownloader,

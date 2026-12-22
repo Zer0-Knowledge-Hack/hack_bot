@@ -76,6 +76,9 @@ export function createClickUpOAuth(options: ClickUpOAuthOptions) {
   }
 
   return {
+    issuer,
+    redirectUri: options.redirectUri,
+
     // Returns the client id.
     async register(): Promise<string> {
       const data = await post(
