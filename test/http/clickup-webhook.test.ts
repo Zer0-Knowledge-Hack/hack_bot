@@ -102,6 +102,11 @@ describe("POST /clickup/webhook", () => {
     expect(mcp.calls[0]).toEqual({ tool: "get_task", args: { taskId: "abc1" }, authorization: "Bearer admin-access" });
   });
 
+  it("refuses a body larger than any event", async () => {
+    const res = await deliver({ webhook_id: "w", padding: "x".repeat(70_000) }, "0".repeat(64));
+    expect(res.status).toBe(413);
+  });
+
   it("announces only added assignees", async () => {
     const { posts } = stubServices();
     await deliver(

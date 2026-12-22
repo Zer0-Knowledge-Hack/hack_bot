@@ -39,7 +39,8 @@ function toChange(event: string, item: HistoryItem): TrackerChange | null {
 
   if (event === "taskCreated") return { ...base, kind: "created" };
   if (event === "taskAssigneeUpdated") {
-    // A removal has no `after`.
+    // Only additions.
+    if (item.field !== "assignee_add") return null;
     const assignee = item.after?.username;
     return typeof assignee === "string" ? { ...base, kind: "assigned", assignee } : null;
   }

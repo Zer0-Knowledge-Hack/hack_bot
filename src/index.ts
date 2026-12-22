@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { Update } from "grammy/types";
 import { createSafeLogger } from "./adapters/log/safe-logger";
 import { mapGithubEvent } from "./adapters/github/event-mapper";
@@ -53,7 +54,10 @@ app.get("/clickup/callback", async (c) => {
 // ClickUp events (issue #65). Each webhook has its own secret, so the webhook
 // id is read from the still-untrusted body to choose it; nothing else is used
 // until the signature over the raw body matches. No payload field is logged.
-app.post("/clickup/webhook", async (c) => {
+// The route is public and reads the body before it can check the signature.
+const clickUpBodyLimit = bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.text("Payload Too Large", 413) });
+
+app.post("/clickup/webhook", clickUpBodyLimit, async (c) => {
   const log = (outcome: "ok" | "error", extra: { reason?: string; errorCode?: string } = {}) =>
     logger.log({ event: "clickup-webhook", outcome, ...extra });
   try {
