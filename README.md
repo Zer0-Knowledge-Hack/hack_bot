@@ -10,7 +10,7 @@ Multi-team Telegram "team secretary" bot running on **Cloudflare Workers**, **Ho
 | **GitHub Alerts** | Org/repo linking to Telegram forum topics (`/linkrepo`, `/unlinkrepo`, `/repos`) and HMAC-verified `/github/webhook` delivery. |
 | **Hackathon Analysis** | Async URL analysis (`/hackathon`, `/hackathons`, `/unlinkhackathon`) via Cloudflare Queues, static/Puppeteer page fetching, and Workers AI extraction. |
 | **Natural Language & Feedback Inbox** | Natural language intent routing, voice-note transcription via Workers AI Whisper STT, and D1-backed feedback capture, listing, synthesis, and archiving. |
-| **ClickUp** | Per-user account connection in private chat (`/clickup`, `/clickup_disconnect`), own open tasks (`/mytasks` or natural language, delivered in private), task creation with confirmation (`/task` or natural language), and admin setup (`/clickup_workspace`, `/clickup_list`). |
+| **ClickUp** | Per-user account connection in private chat (`/clickup`, `/clickup_disconnect`), own open tasks (`/mytasks` or natural language, delivered in private), task creation with confirmation (`/task` or natural language), admin setup (`/clickup_workspace`, `/clickup_list`), and task notifications in a forum topic (`/clickup_notify`, `/clickup_notify_off`). |
 
 ## Quick Start
 
@@ -45,6 +45,11 @@ ClickUp features go through a [clickup-mcp](docs/architecture.md#clickup) server
 
 1. On the server, set `MCP_LOGIN_WORKSPACES` and `MCP_LOGIN_PROFILE=full`.
 2. Set the GitHub Actions repository variables `CLICKUP_MCP_URL` (the server's public URL) and `BOT_PUBLIC_URL` (this Worker's public URL); the deploy passes them to the Worker. Both must be HTTPS; while either is blank only ClickUp features are disabled.
+3. For notifications, add `<BOT_PUBLIC_URL>/clickup/webhook` to `MCP_WEBHOOK_ENDPOINTS` on the server.
+
+### ClickUp notifications
+
+A team admin who owns or administers the ClickUp Workspace runs `/clickup_notify` inside a forum topic, after choosing the default list with `/clickup_list`. The topic then gets one notice when a task of that list is created, gets an assignee, moves to a status containing "review" or "revisión", or reaches a done or closed status. Task names are read with that admin's connection, so the group sees names even if a member cannot open the list in ClickUp. `/clickup_notify_off` turns it off. Changing the default list stops the notices until `/clickup_notify` is run again.
 
 ## HTTP Endpoints
 
@@ -52,6 +57,7 @@ ClickUp features go through a [clickup-mcp](docs/architecture.md#clickup) server
 - `POST /telegram/webhook` — Telegram Bot API webhook (`X-Telegram-Bot-Api-Secret-Token`).
 - `POST /github/webhook` — GitHub webhook (`X-Hub-Signature-256`).
 - `GET /clickup/callback` — Return page of the ClickUp login (shows the confirmation code).
+- `POST /clickup/webhook` — ClickUp task events (`X-Signature`, one secret per webhook).
 
 ## Documentation
 

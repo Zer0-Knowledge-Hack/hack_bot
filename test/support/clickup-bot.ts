@@ -4,7 +4,15 @@ import { registerClickUpCommands } from "../../src/adapters/telegram/clickup-com
 import { createSafeLogger } from "../../src/adapters/log/safe-logger";
 import { asMemberId, asMembershipId, asTeamId } from "../../src/domain/ids";
 import type { TeamId } from "../../src/domain/ids";
-import type { TaskTracker, TrackerAccounts, TrackerSettings, TrackerSettingsRepo } from "../../src/domain/ports";
+import type {
+  TaskTracker,
+  TrackerAccounts,
+  TrackerSettings,
+  TrackerSettingsRepo,
+  TrackerWebhook,
+  TrackerWebhookRepo,
+  TrackerWebhooks,
+} from "../../src/domain/ports";
 import {
   fakeChatPublisher,
   fakeClock,
@@ -34,8 +42,11 @@ function traced<T extends object>(target: T): T & { seen: unknown[][] } {
   return { ...wrapped, seen };
 }
 
-export function fakeTaskTracker(overrides: Partial<TaskTracker> = {}) {
-  return traced<TaskTracker>({
+export function fakeTaskTracker(overrides: Partial<TaskTracker & TrackerWebhooks> = {}) {
+  return traced<TaskTracker & TrackerWebhooks>({
+    createWebhook: async () => ({ id: "wh-1", secret: "s3cret" }),
+    deleteWebhook: async () => {},
+    getTask: async () => ({ name: "Ship", url: "https://app.clickup.com/t/a", listId: "5" }),
     currentUser: async () => ({ id: 7, username: "ana" }),
     listWorkspaces: async () => [{ id: "9", name: "Team" }],
     listTaskLists: async () => [{ id: "5", name: "Backlog", space: "Product", folder: null }],
@@ -69,9 +80,25 @@ export function fakeTrackerSettingsRepo(): TrackerSettingsRepo {
   };
 }
 
+export function fakeTrackerWebhookRepo(): TrackerWebhookRepo {
+  const rows = new Map<TeamId, TrackerWebhook>();
+  return {
+    findByTeam: async (teamId) => rows.get(teamId) ?? null,
+    findByWebhookId: async (id) => [...rows.values()].find((row) => row.webhookId === id) ?? null,
+    readSecret: async () => "s3cret" as string | null,
+    save: async (webhook) => {
+      rows.set(webhook.teamId, webhook);
+    },
+    remove: async (teamId) => {
+      rows.delete(teamId);
+    },
+    claimEvent: async () => true,
+  };
+}
+
 export async function makeClickUpBot(
   options: {
-    tracker?: TaskTracker;
+    tracker?: TaskTracker & Partial<TrackerWebhooks>;
     accounts?: TrackerAccounts;
     configured?: boolean;
     role?: "admin" | "member";
@@ -102,7 +129,12 @@ export async function makeClickUpBot(
   const trackerSettingsRepo = fakeTrackerSettingsRepo();
   const feedbackRepo = fakeFeedbackRepo();
   const nlConfirmationRepo = fakeNlConfirmationRepo();
+  const trackerWebhookRepo = fakeTrackerWebhookRepo();
   registerClickUpCommands(bot, {
+    trackerWebhooks:
+      options.configured === false
+        ? undefined
+        : { api: tracker as unknown as TrackerWebhooks, repo: trackerWebhookRepo, endpoint: "https://bot.example/clickup/webhook" },
     feedbackRepo,
     repoTopicLinkRepo: fakeRepoTopicLinkRepo(),
     nlConfirmationRepo,
@@ -119,7 +151,7 @@ export async function makeClickUpBot(
   });
 
   let updateId = 0;
-  const send = (text: string, chat: "private" | "group" = "private", userId = 42) => {
+  const send = (text: string, chat: "private" | "group" | "topic" = "private", userId = 42) => {
     updateId += 1;
     const command = /^\/\w+/.exec(text)?.[0];
     return bot.handleUpdate({
@@ -131,9 +163,10 @@ export async function makeClickUpBot(
         from: { id: userId, is_bot: false, first_name: "Ana" },
         chat: chat === "private" ? { id: userId, type: "private" } : { id: GROUP_ID, type: "supergroup" },
         ...(command ? { entities: [{ type: "bot_command", offset: 0, length: command.length }] } : {}),
+        ...(chat === "topic" ? { is_topic_message: true, message_thread_id: 7 } : {}),
       },
     } as Update);
   };
 
-  return { send, replies, tracker, trackerSettingsRepo, chatPublisher, feedbackRepo, nlConfirmationRepo };
+  return { send, replies, tracker, trackerSettingsRepo, trackerWebhookRepo, chatPublisher, feedbackRepo, nlConfirmationRepo };
 }

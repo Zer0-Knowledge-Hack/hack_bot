@@ -9,11 +9,22 @@ import {
   TrackerUnavailableError,
   TrackerWriteUncertainError,
 } from "../../domain/errors";
-import type { TaskTracker } from "../../domain/ports";
+import type { TaskTracker, TrackerWebhooks } from "../../domain/ports";
 
 const TIMEOUT_MS = 20_000;
 
-type Tool = "get_current_user" | "list_workspaces" | "list_lists" | "search_tasks" | "create_task";
+// The only events the bot can announce.
+const WEBHOOK_EVENTS = ["taskCreated", "taskAssigneeUpdated", "taskStatusUpdated"];
+
+type Tool =
+  | "get_current_user"
+  | "list_workspaces"
+  | "list_lists"
+  | "search_tasks"
+  | "create_task"
+  | "create_webhook"
+  | "delete_webhook"
+  | "get_task";
 
 export interface ClickUpTaskTrackerOptions {
   serverUrl: string;
@@ -34,7 +45,7 @@ function toDomainError(message: string, write: boolean): Error {
   return new TrackerUnavailableError("Task tracker unavailable");
 }
 
-export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): TaskTracker {
+export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): TaskTracker & TrackerWebhooks {
   const url = new URL("/mcp", options.serverUrl);
 
   async function call(
@@ -131,6 +142,29 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
         url: string;
       };
       return { name: created.name, url: created.url };
+    },
+
+    async createWebhook(telegramUserId, webhook) {
+      const created = (await call(
+        telegramUserId,
+        "create_webhook",
+        { ...webhook, events: WEBHOOK_EVENTS },
+        true,
+      )) as { id: string; secret: string };
+      return { id: created.id, secret: created.secret };
+    },
+
+    async deleteWebhook(telegramUserId, webhook) {
+      await call(telegramUserId, "delete_webhook", { ...webhook }, true);
+    },
+
+    async getTask(telegramUserId, taskId) {
+      const task = (await call(telegramUserId, "get_task", { taskId })) as {
+        name: string;
+        url: string;
+        listId: string;
+      };
+      return { name: task.name, url: task.url, listId: String(task.listId) };
     },
   };
 }

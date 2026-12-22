@@ -5,6 +5,7 @@ import {
   FIELD_LABELS,
   GITHUB_ALERT_HEADERS,
   githubCopy,
+  TRACKER_NOTICE_HEADERS,
   moreItems,
   participationCopy,
 } from "../../src/domain/copy";
@@ -78,6 +79,7 @@ const CATALOGS: Array<[string, Catalog]> = [
   ["ROLE_LABELS", ROLE_LABELS as unknown as Catalog],
   ["GITHUB_ALERT_HEADERS", GITHUB_ALERT_HEADERS as unknown as Catalog],
   ["githubCopy", githubCopy as unknown as Catalog],
+  ["TRACKER_NOTICE_HEADERS", TRACKER_NOTICE_HEADERS as unknown as Catalog],
   ["participationCopy", participationCopy as unknown as Catalog],
   ["participateCopy", participateCopy as unknown as Catalog],
   ["participateButton", { participateButton } as unknown as Catalog],

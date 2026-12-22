@@ -1,11 +1,20 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { Update } from "grammy/types";
 import { createSafeLogger } from "./adapters/log/safe-logger";
 import { mapGithubEvent } from "./adapters/github/event-mapper";
 import { verifyGithubSignature } from "./adapters/github/signature";
 import { timingSafeCompare } from "./adapters/crypto/timing-safe-compare";
 import { parseAnalysisJobMessage } from "./adapters/queue/analysis-job-message";
-import { buildBot, buildClickUp, buildGithubRouter, buildHackathonConsumer } from "./composition";
+import {
+  buildBot,
+  buildClickUp,
+  buildClickUpNotifier,
+  buildGithubRouter,
+  buildHackathonConsumer,
+} from "./composition";
+import { isClickUpSignature, parseClickUpEvent, verifyClickUpSignature } from "./adapters/clickup/webhook";
+import { announceTrackerEvent } from "./domain/usecases/announce-tracker-event";
 import { clickupCallbackPage } from "./adapters/http/clickup-callback-page";
 import { ConfigError } from "./config-error";
 import type { Logger } from "./domain/ports";
@@ -39,6 +48,52 @@ app.get("/clickup/callback", async (c) => {
       errorCode: err instanceof Error ? err.name : "UnknownError",
     });
     return clickupCallbackPage(null);
+  }
+});
+
+// ClickUp events (issue #65). Each webhook has its own secret, so the webhook
+// id is read from the still-untrusted body to choose it; nothing else is used
+// until the signature over the raw body matches. No payload field is logged.
+// The route is public and reads the body before it can check the signature.
+const clickUpBodyLimit = bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.text("Payload Too Large", 413) });
+
+app.post("/clickup/webhook", clickUpBodyLimit, async (c) => {
+  const log = (outcome: "ok" | "error", extra: { reason?: string; errorCode?: string } = {}) =>
+    logger.log({ event: "clickup-webhook", outcome, ...extra });
+  try {
+    const clickUp = buildClickUp(c.env);
+    if (!clickUp) return c.notFound();
+    const signature = c.req.header("X-Signature");
+    if (!isClickUpSignature(signature)) return c.text("Unauthorized", 401);
+
+    const rawBody = await c.req.arrayBuffer();
+    let event: ReturnType<typeof parseClickUpEvent> = null;
+    try {
+      event = parseClickUpEvent(JSON.parse(new TextDecoder().decode(rawBody)));
+    } catch {
+      // Not JSON: there is no webhook to check it against.
+    }
+    if (!event) return c.text("Unauthorized", 401);
+
+    const webhook = await clickUp.webhooks.repo.findByWebhookId(event.webhookId);
+    const secret = webhook && (await clickUp.webhooks.repo.readSecret(webhook));
+    if (!webhook || !secret || !(await verifyClickUpSignature(rawBody, signature, secret))) {
+      return c.text("Unauthorized", 401);
+    }
+
+    const result = await announceTrackerEvent(webhook, event, buildClickUpNotifier(c.env, clickUp));
+    if (result.kind === "send-failed") {
+      log("error", { errorCode: "AlertSendFailed", reason: result.failureClass });
+    } else if (result.kind === "ignored") {
+      log("ok", { reason: `ignored:${result.reason}` });
+    }
+    return c.text("ok", 200);
+  } catch (err) {
+    log("error", {
+      errorCode: err instanceof Error ? err.name : "UnknownError",
+      ...(err instanceof ConfigError ? { reason: err.message } : {}),
+    });
+    return c.text("Internal Server Error", 500);
   }
 });
 

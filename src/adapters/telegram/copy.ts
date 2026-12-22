@@ -135,7 +135,7 @@ export const participateCopy = {
 // natural-language-text replies (design.md "Copy Table").
 export const nlCopy = {
   help:
-    "Podés hablarme en el grupo @mencionándome o respondiendo a un mensaje mío (en el chat general o en un tema). Pedime «ayuda» para ver este texto. Los comandos con / siguen funcionando (por ejemplo /hackathons). Para ClickUp: /clickup, /mytasks y /task.",
+    "Podés hablarme en el grupo @mencionándome o respondiendo a un mensaje mío (en el chat general o en un tema). Pedime «ayuda» para ver este texto. Los comandos con / siguen funcionando (por ejemplo /hackathons). Para ClickUp: /clickup, /mytasks y /task; un administrador activa avisos en un tema con /clickup_notify.",
   unknown:
     "No te entendí. Pedime «ayuda» para ver cómo hablarme, o usá un comando con /.",
   notConfigured:
@@ -243,6 +243,15 @@ export const clickupCopy = {
   listNotFound: "No encontré una sola lista con ese nombre; usa su id.",
   noLists: "No hay listas en el espacio de trabajo.",
   confirmPrivate: (summary: string) => `¿Confirmas ${summary}?`,
+  notifyTopic: "Ejecuta este comando dentro de un tema del grupo.",
+  notifyOn: (list: string) =>
+    `Avisaré en este tema las tareas creadas, asignadas, enviadas a revisión o completadas en la lista ${list}. Los nombres se leen con tu conexión: el grupo los verá aunque alguien no tenga acceso a la lista en ClickUp. Para apagarlo usa /clickup_notify_off.`,
+  notifyFailed:
+    "No pude activar los avisos. Debes ser propietario o administrador del espacio de trabajo en ClickUp; inténtalo de nuevo más tarde.",
+  notifyOff: "Los avisos de ClickUp quedaron desactivados.",
+  notifyOffKept:
+    "Desactivé los avisos, pero no pude borrar el webhook en ClickUp. Quien los activó puede borrarlo allí.",
+  notifyAlreadyOff: "Los avisos de ClickUp ya estaban desactivados.",
 };
 
 // The callback page of the ClickUp login.

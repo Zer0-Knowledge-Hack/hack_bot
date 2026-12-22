@@ -1,0 +1,70 @@
+// Inbound ClickUp webhooks: signature check and the mapping of the payload to
+// the changes the bot announces. Every other change is dropped here.
+
+import type { TrackerChange, TrackerEvent } from "../../domain/clickup";
+import { timingSafeCompare } from "../crypto/timing-safe-compare";
+
+const SIGNATURE_PATTERN = /^[0-9a-f]{64}$/;
+const TASK_ID = /^[\w-]{1,64}$/;
+const REVIEW = /review|revisi[oó]n/i;
+
+export const isClickUpSignature = (header: string | undefined): header is string =>
+  header !== undefined && SIGNATURE_PATTERN.test(header);
+
+export async function verifyClickUpSignature(rawBody: ArrayBuffer, signature: string, secret: string): Promise<boolean> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, rawBody);
+  const expected = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  return timingSafeCompare(signature, expected);
+}
+
+interface HistoryItem {
+  id?: unknown;
+  field?: unknown;
+  user?: { username?: unknown } | null;
+  before?: { status?: unknown } | null;
+  after?: { username?: unknown; status?: unknown; type?: unknown } | null;
+}
+
+function toChange(event: string, item: HistoryItem): TrackerChange | null {
+  const actor = item.user?.username;
+  if (typeof item.id !== "string" || typeof actor !== "string") return null;
+  const base = { historyItemId: item.id, actor };
+
+  if (event === "taskCreated") return { ...base, kind: "created" };
+  if (event === "taskAssigneeUpdated") {
+    // Only additions.
+    if (item.field !== "assignee_add") return null;
+    const assignee = item.after?.username;
+    return typeof assignee === "string" ? { ...base, kind: "assigned", assignee } : null;
+  }
+  if (event !== "taskStatusUpdated" || item.field !== "status") return null;
+  // No previous status means the task was just created, already announced.
+  if (!item.before?.status) return null;
+  const { status, type } = item.after ?? {};
+  if (type === "done" || type === "closed") return { ...base, kind: "completed" };
+  return typeof status === "string" && REVIEW.test(status) ? { ...base, kind: "review" } : null;
+}
+
+// Null when the payload does not name a webhook.
+export function parseClickUpEvent(payload: unknown): TrackerEvent | null {
+  if (typeof payload !== "object" || payload === null) return null;
+  const { event, webhook_id, task_id, history_items } = payload as Record<string, unknown>;
+  if (typeof webhook_id !== "string") return null;
+
+  const empty = { webhookId: webhook_id, taskId: "", changes: [] };
+  if (typeof event !== "string" || typeof task_id !== "string" || !TASK_ID.test(task_id)) return empty;
+  let items = (Array.isArray(history_items) ? history_items : []).filter(
+    (item): item is HistoryItem => typeof item === "object" && item !== null,
+  );
+  // A creation is one notice, whatever it lists.
+  if (event === "taskCreated") items = items.slice(0, 1);
+  const changes = items.map((item) => toChange(event, item)).filter((change) => change !== null);
+  return { webhookId: webhook_id, taskId: task_id, changes };
+}
