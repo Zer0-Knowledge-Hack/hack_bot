@@ -51,6 +51,10 @@
       }
     ]
   },
+  // ClickUp MCP server (another Worker of the same account). It MUST be
+  // deployed before this Worker, or the deploy fails. The consumer key is the
+  // CLICKUP_MCP_KEY secret.
+  "services": [{ "binding": "CLICKUP_MCP", "service": "clickup-mcp", "entrypoint": "McpService" }],
   // Public getMe result, cached so grammY never calls getMe per request.
   // Not a secret; the token-bearing values are Worker secrets.
   "vars": {

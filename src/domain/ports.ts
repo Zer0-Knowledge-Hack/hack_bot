@@ -452,3 +452,53 @@ export interface SpeechToText {
   transcribe(audioBuffer: ArrayBuffer, signal?: AbortSignal): Promise<string>;
 }
 
+
+// --- Task tracker port ---
+
+export interface TrackerUser {
+  id: number;
+  username: string;
+}
+
+export interface TrackerWorkspace {
+  id: string;
+  name: string;
+}
+
+export interface TrackerList {
+  id: string;
+  name: string;
+  space: string;
+  folder: string | null;
+}
+
+export interface TrackerTask {
+  name: string;
+  status: string | null;
+  dueDate: number | null;
+  url: string;
+}
+
+export interface TrackerTaskPage {
+  tasks: TrackerTask[];
+  hasMore: boolean;
+}
+
+// `telegramUserId` is the caller as Telegram authenticated them; it MUST never
+// come from message text. Every method can throw the Tracker*Error family.
+export interface TaskTracker {
+  currentUser(telegramUserId: number): Promise<TrackerUser>;
+  confirmConnection(telegramUserId: number, code: string): Promise<void>;
+  disconnect(telegramUserId: number): Promise<void>;
+  listWorkspaces(telegramUserId: number): Promise<TrackerWorkspace[]>;
+  listTaskLists(telegramUserId: number, workspaceId: string): Promise<TrackerList[]>;
+  // Open tasks of one assignee.
+  listOpenTasks(
+    telegramUserId: number,
+    query: { workspaceId: string; assigneeId: number },
+  ): Promise<TrackerTaskPage>;
+  createTask(
+    telegramUserId: number,
+    task: { listId: string; name: string; description?: string },
+  ): Promise<{ name: string; url: string }>;
+}

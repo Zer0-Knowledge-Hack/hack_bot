@@ -34,4 +34,9 @@ export interface Env {
   // Workers AI catalog ID for NL intent classification (natural-language-text).
   // Blank/unset ⇒ NL path replies "not configured"; slash commands unaffected.
   NL_MODEL_PRIMARY: string;
+  // Service binding to the team's ClickUp MCP server and the consumer key
+  // registered there (Worker secret). Either one missing disables the ClickUp
+  // features only; everything else keeps working.
+  CLICKUP_MCP?: { fetch(request: Request): Promise<Response> };
+  CLICKUP_MCP_KEY?: string;
 }

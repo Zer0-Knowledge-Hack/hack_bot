@@ -24,6 +24,7 @@ import { createD1ProfileRepo } from "./adapters/d1/profile-repo";
 import { createD1RepoTopicLinkRepo } from "./adapters/d1/repo-topic-link-repo";
 import { createD1TeamRepo } from "./adapters/d1/team-repo";
 import { createSafeLogger } from "./adapters/log/safe-logger";
+import { createClickUpTaskTracker } from "./adapters/clickup/mcp-task-tracker";
 import { createTelegramAlertSender } from "./adapters/telegram/alert-sender";
 import { createBot } from "./adapters/telegram/bot";
 import { createTelegramChatPublisher } from "./adapters/telegram/chat-publisher";
@@ -31,7 +32,7 @@ import { createTelegramForumTopicManager } from "./adapters/telegram/forum-topic
 import { createChatAdminChecker } from "./adapters/telegram/chat-admin-checker";
 import { registerCommands } from "./adapters/telegram/commands";
 import { ConfigError } from "./config-error";
-import type { ChatPublisher, FieldCipher } from "./domain/ports";
+import type { ChatPublisher, FieldCipher, TaskTracker } from "./domain/ports";
 import type { RunHackathonJobDeps } from "./domain/usecases/run-hackathon-job";
 import type { RouteGithubEventDeps } from "./domain/usecases/route-github-event";
 import type { UserFromGetMe } from "grammy/types";
@@ -87,6 +88,14 @@ function parseBotInfo(raw: string): UserFromGetMe {
     );
   }
   return parsed as UserFromGetMe;
+}
+
+// Fail closed: without both the binding and the key there is no tracker, and
+// only the ClickUp features report "not configured".
+export function buildTaskTracker(env: Env): TaskTracker | undefined {
+  const key = env.CLICKUP_MCP_KEY?.trim();
+  if (!env.CLICKUP_MCP || !key) return undefined;
+  return createClickUpTaskTracker({ binding: env.CLICKUP_MCP, key });
 }
 
 export function buildBot(env: Env) {
