@@ -111,6 +111,31 @@ describe("ClickUp MCP task tracker", () => {
     expect(server.calls).toHaveLength(1);
   });
 
+  it("creates, deletes and reads through the webhook tools", async () => {
+    const { server, tracker } = make(({ tool }) => ({
+      result:
+        tool === "create_webhook"
+          ? { id: "wh", secret: "s" }
+          : tool === "delete_webhook"
+            ? { deleted: true }
+            : { id: "t1", name: "Ship", status: "open", url: "https://app.clickup.com/t/t1", listId: "5" },
+    }));
+    const hook = { workspaceId: "9", listId: "5", endpoint: "https://bot.example/clickup/webhook" };
+
+    await expect(tracker.createWebhook(1, hook)).resolves.toEqual({ id: "wh", secret: "s" });
+    await tracker.deleteWebhook(1, { workspaceId: "9", webhookId: "wh" });
+    await expect(tracker.getTask(1, "t1")).resolves.toEqual({
+      name: "Ship",
+      url: "https://app.clickup.com/t/t1",
+      listId: "5",
+    });
+    expect(server.calls.map(({ tool, args }) => [tool, args])).toEqual([
+      ["create_webhook", { ...hook, events: ["taskCreated", "taskAssigneeUpdated", "taskStatusUpdated"] }],
+      ["delete_webhook", { workspaceId: "9", webhookId: "wh" }],
+      ["get_task", { taskId: "t1" }],
+    ]);
+  });
+
   it("reports an unanswered write as uncertain and never retries it", async () => {
     const lost = make(() => ({ result: {} }), { dropToolCalls: true });
     await expect(lost.tracker.createTask(1, { listId: "5", name: "Fix" })).rejects.toBeInstanceOf(

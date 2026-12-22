@@ -35,6 +35,7 @@ Adapters (src/adapters/)
 | `POST /telegram/webhook` | Telegram Bot API | Verifies `X-Telegram-Bot-Api-Secret-Token` in constant time, builds the bot via `buildBot(env)`, and dispatches updates to grammY. |
 | `POST /github/webhook` | GitHub Org/Repo Webhook | Verifies `X-Hub-Signature-256` HMAC, maps allowlisted events, and routes alerts to linked Telegram forum topics. |
 | `GET /clickup/callback` | Browser | Spends the link's single-use `state`, exchanges the authorization code and shows a confirmation code. |
+| `POST /clickup/webhook` | ClickUp Webhook | Picks the webhook by `webhook_id`, verifies `X-Signature` (HMAC-SHA256 of the raw body) with its secret, and posts task notices to the configured topic. |
 | `queue()` | `hackathon-analysis` Queue | Consumes queued hackathon URL analysis jobs (`max_batch_size: 1`, `max_concurrency: 1`, `max_retries: 5`) with D1 lease/quota management. |
 
 ## Cloudflare Bindings (`wrangler.jsonc` & `src/env.ts`)
@@ -65,6 +66,7 @@ SQL migrations live in `migrations/` and are applied sequentially:
 7. `0007_clickup_oauth.sql` — `clickup_connections`, one encrypted ClickUp login per Telegram user.
 8. `0008_clickup_connect.sql` — `clickup_clients` (the bot's registration) and `clickup_pending` (connections awaiting their code).
 9. `0009_clickup_team_settings.sql` — `clickup_team_settings`, the team's ClickUp Workspace and default list.
+10. `0010_clickup_webhooks.sql` — `clickup_webhooks` (one per team: encrypted secret, list, topic, admin) and `clickup_webhook_events` (changes already announced).
 
 ## ClickUp
 
@@ -76,3 +78,4 @@ The domain sees only the `TaskTracker` port. The bot is a public OAuth client of
 - `src/adapters/clickup/accounts.ts` — connect and disconnect behind the `TrackerAccounts` port. `/clickup` (private chat) sends the authorization link; the callback keeps the tokens pending and shows a code that the same Telegram user must send back, so a forwarded link cannot connect someone else's account. Link and code are single use, last 10 minutes and are stored hashed.
 - `src/domain/usecases/list-my-tasks.ts` — the caller's open tasks in the team's Workspace (chosen once by an admin when the account sees several), delivered to the caller's private chat.
 - `src/domain/usecases/propose-task.ts` — `/task` and the `create_task` intent propose a title and the team's default list (set by an admin with `/clickup_list`). The task is created only after the requester confirms, through the natural-language confirmation store, whose single consume makes the write run at most once. The classifier can never set the list.
+- Notifications: `/clickup_notify` creates a webhook on the default list through the `TrackerWebhooks` port (the adapter only calls `create_webhook`, `delete_webhook` and `get_task` for it). `src/adapters/clickup/webhook.ts` verifies and maps the events, and `src/domain/usecases/announce-tracker-event.ts` reads the task with the admin's connection, dedupes by `(webhook_id, history_item_id)` and posts plain text, synchronously as GitHub alerts do.

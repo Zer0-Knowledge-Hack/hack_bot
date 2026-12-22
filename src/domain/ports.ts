@@ -510,6 +510,40 @@ export interface TaskTracker {
   ): Promise<{ name: string; url: string }>;
 }
 
+// Task events pushed by the tracker (issue #65). Same identity rule as
+// TaskTracker; kept apart so only notifications see these operations.
+export interface TrackerWebhooks {
+  createWebhook(
+    telegramUserId: number,
+    webhook: { workspaceId: string; listId: string; endpoint: string },
+  ): Promise<{ id: string; secret: string }>;
+  deleteWebhook(telegramUserId: number, webhook: { workspaceId: string; webhookId: string }): Promise<void>;
+  getTask(telegramUserId: number, taskId: string): Promise<{ name: string; url: string; listId: string }>;
+}
+
+// Where a team's notifications go. `adminTelegramUserId` is the person whose
+// connection reads task names.
+export interface TrackerWebhook {
+  teamId: TeamId;
+  webhookId: string;
+  workspaceId: string;
+  listId: string;
+  threadId: number;
+  adminTelegramUserId: number;
+}
+
+export interface TrackerWebhookRepo {
+  findByTeam(teamId: TeamId): Promise<TrackerWebhook | null>;
+  // Cross-team on purpose: an inbound event only carries the webhook id.
+  findByWebhookId(webhookId: string): Promise<TrackerWebhook | null>;
+  // The signing secret, stored encrypted. Null when the webhook is gone.
+  readSecret(webhook: TrackerWebhook): Promise<string | null>;
+  save(webhook: TrackerWebhook, secret: string, now: number): Promise<void>;
+  remove(teamId: TeamId): Promise<void>;
+  // False when this change was already claimed.
+  claimEvent(webhookId: string, historyItemId: string, now: number): Promise<boolean>;
+}
+
 // Per-team task tracker configuration. The default list belongs to the chosen
 // workspace, so changing the workspace clears it.
 export interface TrackerSettings {

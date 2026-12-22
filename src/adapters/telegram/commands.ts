@@ -42,7 +42,7 @@ import type { CallerLocation } from "./context";
 import { runCommand } from "./command-outcome";
 import { InlineKeyboard } from "grammy";
 import { isPrivateChat, registerTeamPicker } from "./team-picker";
-import { registerClickUpCommands } from "./clickup-commands";
+import { registerClickUpCommands, type ClickUpCommandDeps } from "./clickup-commands";
 import { registerNaturalLanguage } from "./natural-language";
 import { registerHackathonCommands } from "./hackathon-commands";
 import type { HackathonCommandDeps } from "./hackathon-commands";
@@ -97,6 +97,7 @@ export interface CommandDeps extends HackathonCommandDeps {
   taskTracker?: TaskTracker;
   trackerAccounts?: TrackerAccounts;
   trackerSettingsRepo?: TrackerSettingsRepo;
+  trackerWebhooks?: ClickUpCommandDeps["trackerWebhooks"];
   feedbackRepo?: FeedbackRepo;
   feedbackSynthesizer?: FeedbackSynthesizer;
   speechToText?: SpeechToText;

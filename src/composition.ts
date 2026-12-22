@@ -28,6 +28,8 @@ import { createClickUpAccessTokens } from "./adapters/clickup/access-tokens";
 import { createClickUpAccounts } from "./adapters/clickup/accounts";
 import { createD1ClickUpConnectRepo } from "./adapters/d1/clickup-connect-repo";
 import { createD1TrackerSettingsRepo } from "./adapters/d1/clickup-settings-repo";
+import { createD1TrackerWebhookRepo } from "./adapters/d1/clickup-webhook-repo";
+import type { AnnounceTrackerEventDeps } from "./domain/usecases/announce-tracker-event";
 import { createClickUpTaskTracker } from "./adapters/clickup/mcp-task-tracker";
 import { createClickUpOAuth } from "./adapters/clickup/oauth";
 import { createD1ClickUpConnectionRepo } from "./adapters/d1/clickup-connection-repo";
@@ -127,7 +129,24 @@ export function buildClickUp(env: Env) {
     clock,
   });
   const tracker = createClickUpTaskTracker({ serverUrl: server.origin, accessToken: tokens.get, fetch: httpFetch });
-  return { accounts, tokens, tracker };
+  const webhooks = {
+    api: tracker,
+    repo: createD1TrackerWebhookRepo(env.DB, cipher),
+    endpoint: `${bot.origin}/clickup/webhook`,
+  };
+  return { accounts, tokens, tracker, webhooks };
+}
+
+// Like the GitHub route: a bare `Api`, no `Bot`.
+export function buildClickUpNotifier(env: Env, clickUp: NonNullable<ReturnType<typeof buildClickUp>>): AnnounceTrackerEventDeps {
+  return {
+    tracker: clickUp.webhooks.api,
+    trackerWebhookRepo: clickUp.webhooks.repo,
+    trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
+    teamRepo: createD1TeamRepo(env.DB, idGen, clock),
+    alertSender: createTelegramAlertSender(new Api(env.BOT_TOKEN)),
+    clock,
+  };
 }
 
 export function buildTaskTracker(env: Env): TaskTracker | undefined {
@@ -194,6 +213,7 @@ export function buildBot(env: Env) {
     nlModelPrimary,
     taskTracker: clickUp?.tracker,
     trackerAccounts: clickUp?.accounts,
+    trackerWebhooks: clickUp?.webhooks,
     trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
     feedbackRepo,
     speechToText,

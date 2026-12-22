@@ -76,3 +76,31 @@ The system MUST handle the authorization link and the confirmation code in priva
 #### Scenario: No default list
 - **WHEN** the team has no default list
 - **THEN** the system explains that an admin sets it with `/clickup_list`
+
+### Requirement: Turn task notifications on and off
+
+Only a team admin MUST be able to run `/clickup_notify` and `/clickup_notify_off`, inside a forum topic. Notifications cover the team's default list only. The webhook secret MUST be stored encrypted and MUST NOT be logged. Turning them on MUST warn that the group sees task names read with that admin's connection.
+
+#### Scenario: Turn on
+- **WHEN** an admin runs `/clickup_notify` in a topic and the team has a default list
+- **THEN** a webhook for that list is created and bound to the topic, replacing any previous one
+
+#### Scenario: Turn off
+- **WHEN** an admin runs `/clickup_notify_off`
+- **THEN** nothing more is announced, even if ClickUp does not confirm the webhook deletion
+
+### Requirement: Announce important task events
+
+The system MUST refuse an event whose `X-Signature` is missing or wrong, and MUST announce only: task created, assignee added, status changed to one containing "review" or "revisión", and status of type `done` or `closed`, with the author's name, the task name and link. Only tasks of the configured list are read and announced.
+
+#### Scenario: Redelivery
+- **WHEN** the same change is delivered again
+- **THEN** it is announced once
+
+#### Scenario: New task
+- **WHEN** a task is created
+- **THEN** its initial status is not announced as a status change
+
+#### Scenario: Admin's connection stopped working
+- **WHEN** the task cannot be read
+- **THEN** the notice carries the task link and no name

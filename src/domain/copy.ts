@@ -108,6 +108,14 @@ export const githubCopy = {
   byLabel: "Por:",
 };
 
+// First line of a ClickUp notice, by kind of change.
+export const TRACKER_NOTICE_HEADERS = {
+  created: (actor: string, _assignee: string) => `🆕 ${actor} creó una tarea`,
+  assigned: (actor: string, assignee: string) => `👤 ${actor} asignó una tarea a ${assignee}`,
+  review: (actor: string, _assignee: string) => `👀 ${actor} envió una tarea a revisión`,
+  completed: (actor: string, _assignee: string) => `✅ ${actor} completó una tarea`,
+};
+
 export function formatShortDate(timestampMs: number): string {
   const d = new Date(timestampMs);
   const day = String(d.getUTCDate()).padStart(2, "0");
