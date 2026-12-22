@@ -1,10 +1,9 @@
-// TaskTracker over the team's ClickUp MCP server (Streamable HTTP through a
-// service binding). The server identifies the caller by `X-MCP-User`, so one
-// client is created per user and request.
+// TaskTracker over the ClickUp MCP server (Streamable HTTP). Each request
+// carries the calling person's own access token, so one client is created per
+// user and request. The tool list is fixed: no model chooses tools.
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import {
-  TrackerConfirmationError,
   TrackerNotConnectedError,
   TrackerRateLimitedError,
   TrackerUnavailableError,
@@ -12,32 +11,23 @@ import {
 } from "../../domain/errors";
 import type { TaskTracker } from "../../domain/ports";
 
-// The host is never resolved: requests go through the binding.
-const MCP_URL = "https://clickup-mcp/mcp";
 const TIMEOUT_MS = 20_000;
 
-export interface ClickUpBinding {
+type Tool = "get_current_user" | "list_workspaces" | "list_lists" | "search_tasks" | "create_task";
+
+export interface ClickUpTaskTrackerOptions {
+  serverUrl: string;
+  accessToken(telegramUserId: number): Promise<string>;
   fetch(request: Request): Promise<Response>;
 }
 
-export interface ClickUpTaskTrackerOptions {
-  binding: ClickUpBinding;
-  key: string;
-}
-
 // The server reports failures as tool error text; these are its documented
-// prefixes (clickup-mcp docs/usage.md "Errors").
+// prefixes (clickup-mcp docs/usage.md "Errors" and its login).
 function toDomainError(message: string, write: boolean): Error {
-  if (message.startsWith("ClickUp account not connected") || message.startsWith("ClickUp 401")) {
-    return new TrackerNotConnectedError(/https:\/\/\S+/.exec(message)?.[0] ?? null);
-  }
-  if (message.startsWith("The stored ClickUp connection cannot be read")) {
+  if (/^(ClickUp 401|The ClickUp login is gone|ClickUp no longer accepts this login)/.test(message)) {
     return new TrackerNotConnectedError();
   }
   if (message.startsWith("ClickUp 429")) return new TrackerRateLimitedError("Rate limited");
-  if (message.startsWith("Wrong confirmation code") || message.startsWith("There is no pending connection")) {
-    return new TrackerConfirmationError("Confirmation refused");
-  }
   if (write && (message.includes("may or may not have been applied") || /^ClickUp 5\d\d/.test(message))) {
     return new TrackerWriteUncertainError("Write without a definite answer");
   }
@@ -45,31 +35,37 @@ function toDomainError(message: string, write: boolean): Error {
 }
 
 export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): TaskTracker {
+  const url = new URL("/mcp", options.serverUrl);
+
   async function call(
     telegramUserId: number,
-    name: string,
+    name: Tool,
     args: Record<string, unknown> = {},
     write = false,
   ): Promise<unknown> {
+    const token = await options.accessToken(telegramUserId);
     const client = new Client({ name: "hack-bot", version: "1.0.0" });
     let sent = false;
+    let status = 0;
     let result;
     try {
       await client.connect(
-        new StreamableHTTPClientTransport(new URL(MCP_URL), {
-          fetch: (input, init) => options.binding.fetch(new Request(input, init)),
-          requestInit: {
-            headers: {
-              Authorization: `Bearer ${options.key}`,
-              "X-MCP-User": `telegram:${telegramUserId}`,
-            },
+        new StreamableHTTPClientTransport(url, {
+          fetch: async (input, init) => {
+            const response = await options.fetch(new Request(input, init));
+            status = response.status;
+            return response;
           },
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
         }),
       );
       sent = true;
       result = await client.callTool({ name, arguments: args }, { timeout: TIMEOUT_MS });
     } catch {
       // The cause may quote headers or links, so it is dropped on purpose.
+      // A refused request never ran the tool.
+      if (status === 401) throw new TrackerNotConnectedError();
+      if (status === 429) throw new TrackerRateLimitedError("Rate limited");
       if (write && sent) throw new TrackerWriteUncertainError("Write without a definite answer");
       throw new TrackerUnavailableError("Task tracker unavailable");
     } finally {
@@ -91,14 +87,6 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
     async currentUser(telegramUserId) {
       const user = (await call(telegramUserId, "get_current_user")) as { id: number; username: string };
       return { id: user.id, username: user.username };
-    },
-
-    async confirmConnection(telegramUserId, code) {
-      await call(telegramUserId, "confirm_clickup_connection", { code });
-    },
-
-    async disconnect(telegramUserId) {
-      await call(telegramUserId, "disconnect_clickup");
     },
 
     async listWorkspaces(telegramUserId) {

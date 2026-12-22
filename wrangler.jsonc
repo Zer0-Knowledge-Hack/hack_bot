@@ -51,13 +51,13 @@
       }
     ]
   },
-  // ClickUp MCP server (another Worker of the same account). It MUST be
-  // deployed before this Worker, or the deploy fails. The consumer key is the
-  // CLICKUP_MCP_KEY secret.
-  "services": [{ "binding": "CLICKUP_MCP", "service": "clickup-mcp", "entrypoint": "McpService" }],
   // Public getMe result, cached so grammY never calls getMe per request.
   // Not a secret; the token-bearing values are Worker secrets.
   "vars": {
+    // ClickUp: the public URL of the ClickUp MCP server (it may live in another
+    // account) and of this bot. Both HTTPS; blank disables ClickUp.
+    "CLICKUP_MCP_URL": "",
+    "BOT_PUBLIC_URL": "",
     // Workers AI catalog IDs (`@cf/...`) for the extraction model and its
     // fallback. Both are Workers Free plan models (GLM-5.3-Flash and DeepSeek
     // V4 need Workers Paid; the account stays on Free). The extractor calls

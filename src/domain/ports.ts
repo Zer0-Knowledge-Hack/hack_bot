@@ -488,8 +488,6 @@ export interface TrackerTaskPage {
 // come from message text. Every method can throw the Tracker*Error family.
 export interface TaskTracker {
   currentUser(telegramUserId: number): Promise<TrackerUser>;
-  confirmConnection(telegramUserId: number, code: string): Promise<void>;
-  disconnect(telegramUserId: number): Promise<void>;
   listWorkspaces(telegramUserId: number): Promise<TrackerWorkspace[]>;
   listTaskLists(telegramUserId: number, workspaceId: string): Promise<TrackerList[]>;
   // Open tasks of one assignee.

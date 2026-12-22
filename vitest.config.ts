@@ -20,11 +20,6 @@ export default defineConfig(async () => {
         remoteBindings: false,
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
-          // The real `clickup-mcp` Worker does not exist in tests: adapter
-          // tests inject their own fake binding.
-          serviceBindings: {
-            CLICKUP_MCP: () => new Response("unavailable", { status: 503 }),
-          },
           bindings: {
             TEST_MIGRATIONS: migrations,
             // Test-only values, never real secrets. Mirrors

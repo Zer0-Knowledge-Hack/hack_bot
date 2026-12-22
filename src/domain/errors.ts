@@ -253,14 +253,10 @@ export class ChatNotForumError extends DomainError {}
 export class TopicCreationFailedError extends DomainError {}
 export class TopicCreationUncertainError extends DomainError {}
 
-// ClickUp (task tracker) failures. Messages are fixed strings: the connection
-// link travels in its own field so it can never reach a log line.
+// ClickUp (task tracker) failures. Messages are fixed strings, safe to log.
 export class TrackerNotConnectedError extends DomainError {
-  readonly connectUrl: string | null;
-
-  constructor(connectUrl: string | null = null) {
+  constructor() {
     super("Task tracker account not connected");
-    this.connectUrl = connectUrl;
   }
 }
 export class TrackerRateLimitedError extends DomainError {}

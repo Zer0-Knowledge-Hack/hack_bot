@@ -49,4 +49,9 @@ jobs:
       - name: Apply D1 migrations
         run: npx wrangler d1 migrations apply hack-bot-db --remote
       - name: Deploy Worker
-        run: npx wrangler deploy
+        # Deployment addresses stay out of this public repository. Unset
+        # variables deploy blank values, which keeps ClickUp disabled.
+        env:
+          CLICKUP_MCP_URL: ${{ vars.CLICKUP_MCP_URL }}
+          BOT_PUBLIC_URL: ${{ vars.BOT_PUBLIC_URL }}
+        run: npx wrangler deploy --var "CLICKUP_MCP_URL:$CLICKUP_MCP_URL" --var "BOT_PUBLIC_URL:$BOT_PUBLIC_URL"
