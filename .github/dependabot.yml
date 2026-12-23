@@ -1,27 +1,20 @@
-# Grouped so that routine updates arrive as a few PRs. Every merge to main
-# deploys, so fewer PRs also means fewer deploys.
+# One weekly pull request for every routine update, majors included, across
+# npm and GitHub Actions. Every merge to main deploys.
+# Security updates are separate: they open when an advisory is published.
 version: 2
+
+multi-ecosystem-groups:
+  dependencies:
+    schedule:
+      interval: "weekly"
+
 updates:
   - package-ecosystem: "npm"
     directory: "/"
-    schedule:
-      interval: "monthly"
-    open-pull-requests-limit: 5
+    patterns:
+      - "*"
+    multi-ecosystem-group: "dependencies"
     groups:
-      # These share peer dependency ranges and must move together, majors
-      # included. A dependency joins the first group that matches it.
-      cloudflare-toolchain:
-        patterns:
-          - "@cloudflare/*"
-          - "wrangler"
-          - "vitest"
-      npm-minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-      # Majors not matched above open one PR each, on purpose.
       npm-security:
         applies-to: security-updates
         patterns:
@@ -29,9 +22,6 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "monthly"
-    groups:
-      github-actions:
-        patterns:
-          - "*"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "dependencies"
