@@ -10,7 +10,7 @@ import { stubTelegramApi } from "../support/telegram-stub";
 // only the outbound Telegram API call stubbed — same seam as
 // test/http/webhook-e2e.test.ts (READ-002: the stub itself is shared — see
 // test/support/telegram-stub.ts; grammY's Api resolves the bare `fetch`
-// identifier at construction time; vitest-pool-workers runs the worker in
+// identifier at construction time; vitest-plugin runs the worker in
 // the same isolate as the test, so stubbing globalThis.fetch is enough).
 // Proves: a linked repo gets an alert delivered; an unlinked/unclaimed repo
 // stays silent; a send failure is logged (reason only) and still 2xx; no

@@ -42,7 +42,7 @@ Run from the repository root (`D:\Proyectos\Javascript\packages\hack_bot` or `./
 
 ## Testing Conventions
 
-- **Runtime**: Tests run via `@cloudflare/vitest-pool-workers` (`vitest.config.ts`) with `remoteBindings: false`.
+- **Runtime**: Tests run via `@cloudflare/vitest-plugin` (`vitest.config.ts`) with `remoteBindings: false`.
 - **D1 setup**: `test/setup/apply-migrations.ts` applies all `migrations/*.sql` automatically before tests.
 - **Fakes**: `AI` and `BROWSER` bindings are remote-only; tests inject fakes (`test/fakes/`) instead of calling live Cloudflare APIs.
 - **TDD**: Follow RED-GREEN-REFACTOR when adding or modifying behavior. Run `npm run typecheck` and `npm test` before finishing any change.

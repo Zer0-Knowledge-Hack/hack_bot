@@ -1,7 +1,7 @@
 import { Bot } from "grammy";
 import { describe, expect, it } from "vitest";
 
-describe("grammY Bot API stub under vitest-pool-workers", () => {
+describe("grammY Bot API stub under vitest-plugin", () => {
   it("intercepts an API call with a transformer instead of hitting the network", async () => {
     const bot = new Bot("000000000:TEST-TOKEN-NOT-REAL", {
       botInfo: {
@@ -15,6 +15,9 @@ describe("grammY Bot API stub under vitest-pool-workers", () => {
         can_connect_to_business: false,
         has_main_web_app: false,
         has_topics_enabled: false,
+        has_topic_sidebar: false,
+        supports_guest_queries: false,
+        needs_inline_query_location: false,
         allows_users_to_create_topics: false,
         can_manage_bots: false,
         supports_join_request_queries: false,

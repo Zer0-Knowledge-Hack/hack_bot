@@ -29,7 +29,7 @@ Thanks for contributing to `hack_bot`. This guide covers local setup, developmen
 
 ### 2. Write Tests First (TDD)
 - Add or update unit/integration tests under `test/` mirroring the `src/` layout.
-- Tests run inside Miniflare via `@cloudflare/vitest-pool-workers` with D1 migrations applied automatically (`test/setup/apply-migrations.ts`).
+- Tests run inside Miniflare via `@cloudflare/vitest-plugin` with D1 migrations applied automatically (`test/setup/apply-migrations.ts`).
 - Do not call live external APIs or remote Workers AI/Browser bindings in tests; use fakes in `test/fakes/`.
 
 ### 3. Database Migrations (`migrations/`)
