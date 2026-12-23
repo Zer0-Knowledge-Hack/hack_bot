@@ -27,7 +27,7 @@ npm run typecheck
 npm test
 ```
 
-> Tests run locally in Miniflare via `@cloudflare/vitest-pool-workers` with mocked secrets and fake `AI`/`BROWSER` bindings.
+> Tests run locally in Miniflare via `@cloudflare/vitest-plugin` with mocked secrets and fake `AI`/`BROWSER` bindings.
 
 ### Local Development & Scripts
 

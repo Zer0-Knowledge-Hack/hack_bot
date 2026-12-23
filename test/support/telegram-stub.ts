@@ -8,7 +8,7 @@ import { vi } from "vitest";
 // Seam note (from the original webhook-e2e.test.ts doc comment): grammY's
 // `Bot`/`Api`/`ApiClient` resolves the bare `fetch` identifier at
 // construction time (see node_modules/grammy/out/web.mjs), and
-// @cloudflare/vitest-pool-workers runs the `main` worker in the SAME
+// @cloudflare/vitest-plugin runs the `main` worker in the SAME
 // isolate as the test file, so stubbing `globalThis.fetch` before the
 // request is enough to intercept grammY's outbound calls — no production
 // seam is needed.

@@ -19,7 +19,7 @@ const WEBHOOK_SECRET = (env as unknown as { WEBHOOK_SECRET: string }).WEBHOOK_SE
 // bare `fetch` identifier at construction time (see
 // node_modules/grammy/out/web.mjs — `const fetchFn = customFetch ??
 // fetch;`), and `composition.ts` builds a fresh `Bot` per request. Since
-// @cloudflare/vitest-pool-workers runs the `main` worker in the SAME
+// @cloudflare/vitest-plugin runs the `main` worker in the SAME
 // isolate as the test file (its own module doc: "this `main` worker runs
 // in the same isolate/context as tests, so any global mocks will apply to
 // it too"), stubbing `globalThis.fetch` before the request is enough to

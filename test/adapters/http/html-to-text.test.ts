@@ -4,7 +4,7 @@ import { htmlToText, normalizePageText, TEXT_MAX } from "../../../src/adapters/h
 // task 6.3 (design.md "HTMLRewriter drops noise elements and keeps the
 // title, the meta and OG description and ld+json (up to 4 KB). The text is
 // capped at 22,000 chars."). Runs against the real Workers `HTMLRewriter`
-// (vitest-pool-workers), not a mock — this is the actual noise-stripping
+// (vitest-plugin), not a mock — this is the actual noise-stripping
 // engine that will run in production.
 
 function htmlResponse(body: string) {

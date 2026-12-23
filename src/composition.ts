@@ -43,7 +43,7 @@ import { ConfigError } from "./config-error";
 import type { ChatPublisher, FieldCipher, TaskTracker } from "./domain/ports";
 import type { RunHackathonJobDeps } from "./domain/usecases/run-hackathon-job";
 import type { RouteGithubEventDeps } from "./domain/usecases/route-github-event";
-import type { UserFromGetMe } from "grammy/types";
+import type { BotFullInfo } from "grammy/types";
 import type { Env } from "./env";
 
 // Composition root: wires env bindings -> adapters -> use cases for one
@@ -77,7 +77,7 @@ const clock = { now: () => Date.now() };
 // ConfigError with a fixed message that is safe to log. The shape check
 // covers the fields grammY reads from its cached getMe result (the bot's
 // id, and its username for command matching).
-function parseBotInfo(raw: string): UserFromGetMe {
+function parseBotInfo(raw: string): BotFullInfo {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -95,7 +95,7 @@ function parseBotInfo(raw: string): UserFromGetMe {
       "BOT_INFO var must be a getMe object with a numeric id and a string username",
     );
   }
-  return parsed as UserFromGetMe;
+  return parsed as BotFullInfo;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
