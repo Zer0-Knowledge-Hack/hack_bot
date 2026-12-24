@@ -19,6 +19,10 @@ export type NlMutateIntentId =
   | "participate_hackathon"
   | "create_task";
 
+// What a confirmation can run. Archiving is confirmed only in bulk: naming the
+// notes archives them right away.
+export type NlConfirmIntentId = NlMutateIntentId | "archive_feedback";
+
 export function isNlMutateIntentId(intent: NlIntentId): intent is NlMutateIntentId {
   return NL_MUTATE_INTENTS.has(intent);
 }
@@ -29,7 +33,7 @@ export interface NlConfirmation {
   chatId: number;
   threadId: number | null;
   actorMembershipId: MembershipId;
-  intent: NlMutateIntentId;
+  intent: NlConfirmIntentId;
   slots: NlSlots;
   confirmMessageId: number | null;
   expiresAt: number;
@@ -71,6 +75,10 @@ export function parseNlSlotsJson(raw: string): NlSlots {
     for (const key of ["taskTitle", "taskDescription", "listId", "listName"] as const) {
       const text = obj[key];
       if (typeof text === "string" && text !== "") slots[key] = text;
+    }
+    if (Array.isArray(obj.noteIds)) {
+      const noteIds = obj.noteIds.filter((item): item is string => typeof item === "string" && item !== "");
+      if (noteIds.length > 0) slots.noteIds = noteIds;
     }
     if (Array.isArray(obj.pickSlugs)) {
       const pickSlugs = obj.pickSlugs.filter(

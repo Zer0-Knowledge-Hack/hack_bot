@@ -62,9 +62,18 @@ The system MUST allow team members to trigger an AI-assisted synthesis of feedba
 
 ### Requirement: Triage and Archive Feedback Notes
 
-The system MUST allow team members to mark individual feedback notes or an entire synthesized batch as `triaged` or `archived`, removing them from the active pending inbox.
+The system MUST allow team members to mark individual feedback notes or an entire synthesized batch as `triaged` or `archived`, removing them from the active pending inbox. A note can be named by its id or by a prefix of at least 6 characters, as listed. The confirmation MUST report how many notes changed.
 
 #### Scenario: Mark note as triaged
 - **WHEN** a team member marks a note ID as triaged
 - **THEN** the system updates its status to `triaged`
 - **AND** confirms the update to the user
+
+#### Scenario: Unknown or ambiguous note id
+- **WHEN** a named id matches no pending note, or more than one
+- **THEN** the system says so and archives nothing
+
+#### Scenario: Archive without naming notes
+- **WHEN** a team member asks to archive notes and names none
+- **THEN** the system asks for confirmation with the number of pending notes in scope
+- **AND** once confirmed, archives only the notes that were pending when it asked

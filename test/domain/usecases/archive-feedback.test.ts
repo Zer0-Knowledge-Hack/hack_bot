@@ -3,8 +3,8 @@ import { asTeamId } from "../../../src/domain/ids";
 import { archiveFeedback } from "../../../src/domain/usecases/archive-feedback";
 
 describe("archiveFeedback", () => {
-  it("updates status of given noteIds to triaged by default", async () => {
-    const updateStatus = vi.fn().mockResolvedValue(undefined);
+  it("updates status of given noteIds to triaged by default and reports how many changed", async () => {
+    const updateStatus = vi.fn().mockResolvedValue(1);
     const feedbackRepo = {
       save: vi.fn(),
       list: vi.fn(),
@@ -20,7 +20,7 @@ describe("archiveFeedback", () => {
       { feedbackRepo, logger },
     );
 
-    expect(result.updatedCount).toBe(2);
+    expect(result.updatedCount).toBe(1);
     expect(updateStatus).toHaveBeenCalledWith(
       asTeamId("team-1"),
       ["note-1", "note-2"],

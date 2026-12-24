@@ -91,17 +91,18 @@ export function createD1FeedbackRepo(db: D1Database): FeedbackRepo {
       teamId: TeamId,
       noteIds: string[],
       status: FeedbackStatus,
-    ): Promise<void> {
-      if (noteIds.length === 0) return;
+    ): Promise<number> {
+      if (noteIds.length === 0) return 0;
       const now = Date.now();
       const stmts = noteIds.map((id) =>
         db
           .prepare(
-            "UPDATE feedback_notes SET status = ?, updated_at = ? WHERE team_id = ? AND id = ?",
+            "UPDATE feedback_notes SET status = ?, updated_at = ? WHERE team_id = ? AND id = ? AND status <> ?",
           )
-          .bind(status, now, teamId, id),
+          .bind(status, now, teamId, id, status),
       );
-      await db.batch(stmts);
+      const results = await db.batch(stmts);
+      return results.reduce((total, result) => total + result.meta.changes, 0);
     },
   };
 }

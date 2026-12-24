@@ -445,7 +445,8 @@ export interface FeedbackFilter {
 export interface FeedbackRepo {
   save(teamId: TeamId, note: FeedbackNote): Promise<void>;
   list(teamId: TeamId, filter?: FeedbackFilter): Promise<FeedbackNote[]>;
-  updateStatus(teamId: TeamId, noteIds: string[], status: FeedbackStatus): Promise<void>;
+  // Returns how many notes actually changed.
+  updateStatus(teamId: TeamId, noteIds: string[], status: FeedbackStatus): Promise<number>;
 }
 
 export interface SpeechToText {

@@ -140,6 +140,8 @@ export const feedbackCopy = {
   noSynthesis: "No hay observaciones pendientes para resumir.",
   archived: (count: number): string =>
     count === 1 ? "1 observación archivada." : `${count} observaciones archivadas.`,
+  noteNotFound: (ref: string): string =>
+    `No encontré una sola nota pendiente con el id ${ref.slice(0, 36)}. No archivé nada.`,
   voiceFailed:
     "No pude entender el mensaje de voz. Por favor intenta de nuevo o escribe tu mensaje.",
   summaryHeader: (count: number, dateSpan: string, repo?: string | null): string => {

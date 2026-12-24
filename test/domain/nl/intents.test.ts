@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { parseIntentResult, NL_CONFIDENCE_FLOOR } from "../../../src/domain/nl/intents";
 
 describe("parseIntentResult", () => {
+  it("accepts a single note id given as text", () => {
+    expect(
+      parseIntentResult({ intent: "archive_feedback", confidence: 0.9, slots: { noteIds: " a1b2c3 " } }),
+    ).toMatchObject({ slots: { noteIds: ["a1b2c3"] } });
+  });
+
   it("accepts a valid intent above the confidence floor", () => {
     expect(
       parseIntentResult({

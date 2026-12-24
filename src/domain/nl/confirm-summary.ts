@@ -1,4 +1,4 @@
-import type { NlMutateIntentId } from "./confirmation";
+import type { NlConfirmIntentId } from "./confirmation";
 import type { NlSlots } from "./intents";
 
 export interface NlConfirmSummaries {
@@ -15,11 +15,12 @@ export interface NlConfirmSummaries {
   request_hackathon_analysis: string;
   participate_hackathon: (slug: string) => string;
   create_task: (title: string, list: string) => string;
+  archive_feedback: (count: number, repo?: string) => string;
 }
 
 // Builds a human-readable confirm action summary. Never includes profileValue.
 export function confirmSummaryFor(
-  intent: NlMutateIntentId,
+  intent: NlConfirmIntentId,
   slots: NlSlots,
   summaries: NlConfirmSummaries,
 ): string | null {
@@ -52,6 +53,8 @@ export function confirmSummaryFor(
       return slots.taskTitle && slots.listName
         ? summaries.create_task(slots.taskTitle, slots.listName)
         : null;
+    case "archive_feedback":
+      return slots.noteIds?.length ? summaries.archive_feedback(slots.noteIds.length, slots.repo) : null;
     default: {
       const _exhaustive: never = intent;
       return _exhaustive;

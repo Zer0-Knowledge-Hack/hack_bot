@@ -198,6 +198,8 @@ export const nlConfirmCopy = {
     request_hackathon_analysis: "lanzar un análisis nuevo de hackathon",
     participate_hackathon: (slug: string) => `participar en ${slug}`,
     create_task: (title: string, list: string) => `crear la tarea «${title}» en la lista «${list}»`,
+    archive_feedback: (count: number, repo?: string) =>
+      `archivar ${count === 1 ? "1 observación pendiente" : `${count} observaciones pendientes`}${repo ? ` de ${repo}` : ""}`,
   },
 };
 

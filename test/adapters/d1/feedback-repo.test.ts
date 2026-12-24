@@ -87,7 +87,9 @@ describe("createD1FeedbackRepo", () => {
       updatedAt: 200,
     });
 
-    await repo.updateStatus(teamId, ["note-update-1", "note-update-2"], "triaged");
+    // Only the notes that changed are counted.
+    expect(await repo.updateStatus(teamId, ["note-update-1", "missing"], "triaged")).toBe(1);
+    expect(await repo.updateStatus(teamId, ["note-update-1", "note-update-2"], "triaged")).toBe(1);
 
     const triaged = await repo.list(teamId, { status: "triaged" });
     expect(triaged).toHaveLength(2);

@@ -174,8 +174,10 @@ function parseSlots(raw: unknown): NlSlots {
   if (typeof obj.taskTitle === "string" && obj.taskTitle.trim() !== "") {
     slots.taskTitle = obj.taskTitle.trim();
   }
-  if (Array.isArray(obj.noteIds)) {
-    const noteIds = obj.noteIds.filter(
+  // The model may give a single id as plain text.
+  const rawNoteIds = typeof obj.noteIds === "string" ? [obj.noteIds] : obj.noteIds;
+  if (Array.isArray(rawNoteIds)) {
+    const noteIds = rawNoteIds.filter(
       (item): item is string => typeof item === "string" && item.trim() !== "",
     );
     if (noteIds.length > 0) slots.noteIds = noteIds.map((s) => s.trim());
