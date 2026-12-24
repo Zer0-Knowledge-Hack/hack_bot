@@ -261,6 +261,13 @@ export class TrackerNotConnectedError extends DomainError {
 }
 export class TrackerRateLimitedError extends DomainError {}
 export class TrackerUnavailableError extends DomainError {}
+// The server refused to create a webhook: the person's Workspace role, or this
+// bot's URL missing from the server's allowed destinations.
+export class TrackerWebhookRefusedError extends DomainError {
+  constructor(readonly reason: "role" | "endpoint") {
+    super("Webhook refused");
+  }
+}
 export class TrackerConfirmationError extends DomainError {}
 // A write got no definite answer: it may exist, so it is never retried.
 export class TrackerWriteUncertainError extends DomainError {}

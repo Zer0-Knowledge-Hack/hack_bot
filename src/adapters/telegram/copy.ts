@@ -246,8 +246,11 @@ export const clickupCopy = {
   notifyTopic: "Ejecuta este comando dentro de un tema del grupo.",
   notifyOn: (list: string) =>
     `Avisaré en este tema las tareas creadas, asignadas, enviadas a revisión o completadas en la lista ${list}. Los nombres se leen con tu conexión: el grupo los verá aunque alguien no tenga acceso a la lista en ClickUp. Para apagarlo usa /clickup_notify_off.`,
-  notifyFailed:
-    "No pude activar los avisos. Debes ser propietario o administrador del espacio de trabajo en ClickUp; inténtalo de nuevo más tarde.",
+  notifyFailed: "No pude activar los avisos. Inténtalo de nuevo más tarde.",
+  notifyRoleRequired:
+    "No pude activar los avisos. Debes ser propietario o administrador del espacio de trabajo en ClickUp.",
+  notifyEndpointRefused:
+    "No pude activar los avisos: el servidor de ClickUp no tiene autorizada la dirección de este bot. Quien administra ese servidor debe agregarla en MCP_WEBHOOK_ENDPOINTS.",
   notifyOff: "Los avisos de ClickUp quedaron desactivados.",
   notifyOffKept:
     "Desactivé los avisos, pero no pude borrar el webhook en ClickUp. Quien los activó puede borrarlo allí.",

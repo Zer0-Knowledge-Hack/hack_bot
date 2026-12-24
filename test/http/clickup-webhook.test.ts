@@ -133,6 +133,15 @@ describe("POST /clickup/webhook", () => {
     ]);
   });
 
+  it("does not announce a cancelled task as completed", async () => {
+    const { posts, mcp } = stubServices();
+    await deliver(status("h-cancel-es", "cancelado", "closed"));
+    await deliver(status("h-cancel-uk", "Cancelled", "done"));
+    await deliver(status("h-cancel-us", "canceled", "closed"));
+    expect(posts).toEqual([]);
+    expect(mcp.calls).toEqual([]);
+  });
+
   it("ignores every other change without reading the task", async () => {
     const { posts, mcp } = stubServices();
     for (const payload of [

@@ -85,13 +85,17 @@ Only a team admin MUST be able to run `/clickup_notify` and `/clickup_notify_off
 - **WHEN** an admin runs `/clickup_notify` in a topic and the team has a default list
 - **THEN** a webhook for that list is created and bound to the topic, replacing any previous one
 
+#### Scenario: Webhook refused
+- **WHEN** the ClickUp MCP server refuses the webhook
+- **THEN** the reply names the ClickUp role or the server's allowed destinations only when that is the cause, and notifications stay off
+
 #### Scenario: Turn off
 - **WHEN** an admin runs `/clickup_notify_off`
 - **THEN** nothing more is announced, even if ClickUp does not confirm the webhook deletion
 
 ### Requirement: Announce important task events
 
-The system MUST refuse an event whose `X-Signature` is missing or wrong, and MUST announce only: task created, assignee added, status changed to one containing "review" or "revisión", and status of type `done` or `closed`, with the author's name, the task name and link. Only tasks of the configured list are read and announced.
+The system MUST refuse an event whose `X-Signature` is missing or wrong, and MUST announce only: task created, assignee added, status changed to one containing "review" or "revisión", and status of type `done` or `closed` unless its name contains "cancel", with the author's name, the task name and link. Only tasks of the configured list are read and announced.
 
 #### Scenario: Redelivery
 - **WHEN** the same change is delivered again
@@ -100,6 +104,10 @@ The system MUST refuse an event whose `X-Signature` is missing or wrong, and MUS
 #### Scenario: New task
 - **WHEN** a task is created
 - **THEN** its initial status is not announced as a status change
+
+#### Scenario: Cancelled task
+- **WHEN** a task moves to a `done` or `closed` status whose name contains "cancel"
+- **THEN** nothing is announced
 
 #### Scenario: Admin's connection stopped working
 - **WHEN** the task cannot be read

@@ -4,6 +4,7 @@ import {
   TrackerNotConnectedError,
   TrackerRateLimitedError,
   TrackerUnavailableError,
+  TrackerWebhookRefusedError,
   TrackerWriteUncertainError,
 } from "../../../src/domain/errors";
 import { fakeClickUpMcp, type FakeToolHandler } from "../../fakes/clickup-mcp";
@@ -134,6 +135,28 @@ describe("ClickUp MCP task tracker", () => {
       ["delete_webhook", { workspaceId: "9", webhookId: "wh" }],
       ["get_task", { taskId: "t1" }],
     ]);
+  });
+
+  it("tells why the server refused a webhook", async () => {
+    const hook = { workspaceId: "9", listId: "5", endpoint: "https://bot.example/clickup/webhook" };
+    const refusal = (error: string) => failing(error).createWebhook(1, hook).catch((err: unknown) => err);
+
+    const endpoint = await refusal(
+      "The endpoint is not an allowed destination. It must be an HTTPS URL listed exactly in MCP_WEBHOOK_ENDPOINTS.",
+    );
+    expect(endpoint).toBeInstanceOf(TrackerWebhookRefusedError);
+    expect(endpoint).toMatchObject({ reason: "endpoint" });
+
+    const role = await refusal("Only Workspace owners and admins can use this tool.");
+    expect(role).toBeInstanceOf(TrackerWebhookRefusedError);
+    expect(role).toMatchObject({ reason: "role" });
+
+    const other = await refusal("ClickUp 400: Bad list.");
+    expect(other).toBeInstanceOf(TrackerUnavailableError);
+    // Turning notices off reports the same refusal as a plain failure.
+    await expect(
+      failing("Only Workspace owners and admins can use this tool.").deleteWebhook(1, { workspaceId: "9", webhookId: "wh" }),
+    ).rejects.toBeInstanceOf(TrackerUnavailableError);
   });
 
   it("reports an unanswered write as uncertain and never retries it", async () => {
