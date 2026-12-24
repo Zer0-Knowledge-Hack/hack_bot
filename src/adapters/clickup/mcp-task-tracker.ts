@@ -7,6 +7,7 @@ import {
   TrackerNotConnectedError,
   TrackerRateLimitedError,
   TrackerUnavailableError,
+  TrackerWebhookRefusedError,
   TrackerWriteUncertainError,
 } from "../../domain/errors";
 import type { TaskTracker, TrackerWebhooks } from "../../domain/ports";
@@ -34,11 +35,15 @@ export interface ClickUpTaskTrackerOptions {
 
 // The server reports failures as tool error text; these are its documented
 // prefixes (clickup-mcp docs/usage.md "Errors" and its login).
-function toDomainError(message: string, write: boolean): Error {
+function toDomainError(message: string, write: boolean, tool: Tool): Error {
   if (/^(ClickUp 401|The ClickUp login is gone|ClickUp no longer accepts this login)/.test(message)) {
     return new TrackerNotConnectedError();
   }
   if (message.startsWith("ClickUp 429")) return new TrackerRateLimitedError("Rate limited");
+  if (tool === "create_webhook") {
+    if (message.startsWith("The endpoint is not an allowed destination")) return new TrackerWebhookRefusedError("endpoint");
+    if (message.startsWith("Only Workspace owners and admins")) return new TrackerWebhookRefusedError("role");
+  }
   if (write && (message.includes("may or may not have been applied") || /^ClickUp 5\d\d/.test(message))) {
     return new TrackerWriteUncertainError("Write without a definite answer");
   }
@@ -85,7 +90,7 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
 
     const [content] = result.content;
     const text = content?.type === "text" ? content.text : "";
-    if (result.isError) throw toDomainError(text, write);
+    if (result.isError) throw toDomainError(text, write, name);
     try {
       return JSON.parse(text) as unknown;
     } catch {

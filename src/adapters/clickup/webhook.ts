@@ -7,6 +7,8 @@ import { timingSafeCompare } from "../crypto/timing-safe-compare";
 const SIGNATURE_PATTERN = /^[0-9a-f]{64}$/;
 const TASK_ID = /^[\w-]{1,64}$/;
 const REVIEW = /review|revisi[oó]n/i;
+// ClickUp has no cancelled type: such a status is `done` or `closed` too.
+const CANCELLED = /cancel/i;
 
 export const isClickUpSignature = (header: string | undefined): header is string =>
   header !== undefined && SIGNATURE_PATTERN.test(header);
@@ -48,7 +50,9 @@ function toChange(event: string, item: HistoryItem): TrackerChange | null {
   // No previous status means the task was just created, already announced.
   if (!item.before?.status) return null;
   const { status, type } = item.after ?? {};
-  if (type === "done" || type === "closed") return { ...base, kind: "completed" };
+  if (type === "done" || type === "closed") {
+    return typeof status === "string" && CANCELLED.test(status) ? null : { ...base, kind: "completed" };
+  }
   return typeof status === "string" && REVIEW.test(status) ? { ...base, kind: "review" } : null;
 }
 

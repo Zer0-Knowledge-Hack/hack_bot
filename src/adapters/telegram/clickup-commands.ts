@@ -7,6 +7,7 @@ import {
   PublishFailedError,
   TrackerNotConnectedError,
   TrackerUnavailableError,
+  TrackerWebhookRefusedError,
   TrackerWriteUncertainError,
 } from "../../domain/errors";
 import type { TeamId } from "../../domain/ids";
@@ -298,6 +299,11 @@ export function registerClickUpCommands(bot: Bot, deps: ClickUpCommandDeps): voi
       try {
         created = await webhooks.api.createWebhook(userId, { workspaceId, listId, endpoint: webhooks.endpoint });
       } catch (err) {
+        if (err instanceof TrackerWebhookRefusedError) {
+          deps.logger.log({ event: "clickup-create-webhook", outcome: "refused", errorCode: err.name, reason: err.reason, teamId });
+          await ctx.reply(err.reason === "role" ? clickupCopy.notifyRoleRequired : clickupCopy.notifyEndpointRefused);
+          return;
+        }
         if (!(err instanceof TrackerUnavailableError || err instanceof TrackerWriteUncertainError)) throw err;
         deps.logger.log({ event: "clickup-create-webhook", outcome: "error", errorCode: err.name, teamId });
         await ctx.reply(clickupCopy.notifyFailed);

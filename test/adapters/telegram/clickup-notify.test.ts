@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clickupCopy } from "../../../src/adapters/telegram/copy";
-import { TrackerUnavailableError } from "../../../src/domain/errors";
+import { TrackerUnavailableError, TrackerWebhookRefusedError } from "../../../src/domain/errors";
 import { fakeTaskTracker, makeClickUpBot, TEAM } from "../../support/clickup-bot";
 
 const ENDPOINT = "https://bot.example/clickup/webhook";
@@ -55,6 +55,24 @@ describe("/clickup_notify", () => {
     expect(noList.replies[0]?.text).toBe(clickupCopy.noDefaultList);
 
     for (const bot of [member, general]) expect(bot.tracker.seen).toEqual([]);
+  });
+
+  it("blames the ClickUp role or the server setting only when that is the cause", async () => {
+    for (const [reason, reply] of [
+      ["role", clickupCopy.notifyRoleRequired],
+      ["endpoint", clickupCopy.notifyEndpointRefused],
+    ] as const) {
+      const tracker = fakeTaskTracker({
+        createWebhook: async () => {
+          throw new TrackerWebhookRefusedError(reason);
+        },
+      });
+      const bot = await withList("admin", tracker);
+      await bot.send("/clickup_notify", "topic");
+      expect(bot.replies.map((r) => r.text)).toEqual([reply]);
+      expect(await bot.trackerWebhookRepo.findByTeam(TEAM)).toBeNull();
+    }
+    expect(clickupCopy.notifyFailed).not.toMatch(/propietario|administrador/);
   });
 
   it("explains a refused webhook and stays off", async () => {

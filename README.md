@@ -49,7 +49,7 @@ ClickUp features go through a [clickup-mcp](docs/architecture.md#clickup) server
 
 ### ClickUp notifications
 
-A team admin who owns or administers the ClickUp Workspace runs `/clickup_notify` inside a forum topic, after choosing the default list with `/clickup_list`. The topic then gets one notice when a task of that list is created, gets an assignee, moves to a status containing "review" or "revisión", or reaches a done or closed status. Task names are read with that admin's connection, so the group sees names even if a member cannot open the list in ClickUp. `/clickup_notify_off` turns it off. Changing the default list stops the notices until `/clickup_notify` is run again.
+A team admin who owns or administers the ClickUp Workspace runs `/clickup_notify` inside a forum topic, after choosing the default list with `/clickup_list`. The topic then gets one notice when a task of that list is created, gets an assignee, moves to a status containing "review" or "revisión", or reaches a done or closed status (one whose name contains "cancel" is not announced). Task names are read with that admin's connection, so the group sees names even if a member cannot open the list in ClickUp. `/clickup_notify_off` turns it off. Changing the default list stops the notices until `/clickup_notify` is run again.
 
 ## HTTP Endpoints
 
