@@ -12,6 +12,9 @@ interface WebhookRow {
 
 const COLUMNS = "team_id, webhook_id, workspace_id, list_id, thread_id, admin_telegram_user_id";
 
+// A claimed change only silences redeliveries, so an old one is useless.
+const EVENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 const toWebhook = (row: WebhookRow): TrackerWebhook => ({
   teamId: asTeamId(row.team_id),
   webhookId: row.webhook_id,
@@ -67,17 +70,30 @@ export function createD1TrackerWebhookRepo(db: D1Database, cipher: FieldCipher):
     },
 
     async remove(teamId) {
-      await db.prepare("DELETE FROM clickup_webhooks WHERE team_id = ?").bind(teamId).run();
+      // Events of a removed webhook are refused, so its claims go with it.
+      await db.batch([
+        db
+          .prepare(
+            `DELETE FROM clickup_webhook_events
+             WHERE webhook_id = (SELECT webhook_id FROM clickup_webhooks WHERE team_id = ?)`,
+          )
+          .bind(teamId),
+        db.prepare("DELETE FROM clickup_webhooks WHERE team_id = ?").bind(teamId),
+      ]);
     },
 
     async claimEvent(webhookId, historyItemId, now) {
-      const result = await db
-        .prepare(
-          "INSERT OR IGNORE INTO clickup_webhook_events (webhook_id, history_item_id, received_at) VALUES (?, ?, ?)",
-        )
-        .bind(webhookId, historyItemId, now)
-        .run();
-      return result.meta.changes > 0;
+      const [claimed] = await db.batch([
+        db
+          .prepare(
+            "INSERT OR IGNORE INTO clickup_webhook_events (webhook_id, history_item_id, received_at) VALUES (?, ?, ?)",
+          )
+          .bind(webhookId, historyItemId, now),
+        db
+          .prepare("DELETE FROM clickup_webhook_events WHERE webhook_id = ? AND received_at < ?")
+          .bind(webhookId, now - EVENT_RETENTION_MS),
+      ]);
+      return claimed!.meta.changes > 0;
     },
   };
 }

@@ -71,6 +71,12 @@ export const trackerErrorReplies: DomainErrorReplies = {
   TrackerWriteUncertainError: clickupCopy.writeUncertain,
 };
 
+// The reason code of a tracker failure, when it has one.
+const failureReason = (err: unknown): { reason?: string } =>
+  (err instanceof TrackerUnavailableError || err instanceof TrackerWriteUncertainError) && err.reason
+    ? { reason: err.reason }
+    : {};
+
 interface TeamActionContext {
   tracker: TaskTracker;
   settings: TrackerSettingsRepo;
@@ -145,7 +151,7 @@ export function registerClickUpCommands(bot: Bot, deps: ClickUpCommandDeps): voi
     } catch (err) {
       const errorCode = err instanceof Error ? err.name : "UnknownError";
       const reply = trackerErrorReplies[errorCode];
-      deps.logger.log({ event, outcome: reply ? "refused" : "error", errorCode, teamId });
+      deps.logger.log({ event, outcome: reply ? "refused" : "error", errorCode, ...failureReason(err), teamId });
       if (!reply) throw err;
       await ctx.reply(reply);
     }
@@ -262,7 +268,13 @@ export function registerClickUpCommands(bot: Bot, deps: ClickUpCommandDeps): voi
     } catch (err) {
       const errorCode = err instanceof Error ? err.name : "UnknownError";
       if (!(errorCode in trackerErrorReplies)) throw err;
-      deps.logger.log({ event: "clickup-delete-webhook", outcome: "error", errorCode, teamId: webhook.teamId });
+      deps.logger.log({
+        event: "clickup-delete-webhook",
+        outcome: "error",
+        errorCode,
+        ...failureReason(err),
+        teamId: webhook.teamId,
+      });
       return false;
     }
   }
@@ -305,7 +317,13 @@ export function registerClickUpCommands(bot: Bot, deps: ClickUpCommandDeps): voi
           return;
         }
         if (!(err instanceof TrackerUnavailableError || err instanceof TrackerWriteUncertainError)) throw err;
-        deps.logger.log({ event: "clickup-create-webhook", outcome: "error", errorCode: err.name, teamId });
+        deps.logger.log({
+          event: "clickup-create-webhook",
+          outcome: "error",
+          errorCode: err.name,
+          ...failureReason(err),
+          teamId,
+        });
         await ctx.reply(clickupCopy.notifyFailed);
         return;
       }

@@ -151,6 +151,19 @@ function makeBot(opts: {
 
 let nextUpdateId = 1000;
 
+const GROUP = { id: -100123456, type: "supergroup" as const, title: "Dev Group" };
+
+function botMessage(extra: object = {}): never {
+  return {
+    message_id: 90,
+    date: 0,
+    chat: GROUP,
+    from: { id: 1, is_bot: true, first_name: "Bot" },
+    text: "Hola",
+    ...extra,
+  } as never;
+}
+
 describe("Natural Language Adapter — Feedback Flows", () => {
   it("captures text feedback via @bot mention in a group", async () => {
     const { bot, deps, replies } = makeBot({
@@ -200,7 +213,8 @@ describe("Natural Language Adapter — Feedback Flows", () => {
         date: 0,
         chat: { id: -100123456, type: "supergroup", title: "Dev Group" },
         from: { id: 42, is_bot: false, first_name: "Alice" },
-        message_thread_id: 55, // topic
+        message_thread_id: 55,
+        reply_to_message: botMessage(),
         voice: {
           file_id: "voice-file-xyz",
           file_unique_id: "voice-unique-xyz",
@@ -220,6 +234,56 @@ describe("Natural Language Adapter — Feedback Flows", () => {
     expect(deps.feedbackRepo.rows[0]?.status).toBe("inbox");
   });
 
+  describe("who a message in a topic is for", () => {
+    // Telegram sends a plain message in a topic as a reply to the service
+    // message that created it, which the bot wrote if it created the topic.
+    const topicRoot = () =>
+      botMessage({ message_id: 55, text: undefined, forum_topic_created: { name: "ETHGlobal", icon_color: 0 } });
+    const voice = { voice: { file_id: "v", file_unique_id: "vu", duration: 1 } };
+
+    async function send(message: object) {
+      let classified = 0;
+      const { bot, replies, downloadedFileIds } = makeBot({
+        intentClassifierFn: () => {
+          classified++;
+          return { intent: "help", confidence: 0.9, slots: {} };
+        },
+      });
+      await bot.handleUpdate({
+        update_id: nextUpdateId++,
+        message: {
+          message_id: 200,
+          date: 0,
+          chat: GROUP,
+          from: { id: 42, is_bot: false, first_name: "Alice" },
+          message_thread_id: 55,
+          is_topic_message: true,
+          ...message,
+        },
+      } as unknown as Update);
+      return { downloads: downloadedFileIds.length, classified, replies: replies.length };
+    }
+
+    const ignored = { downloads: 0, classified: 0, replies: 0 };
+    const heard = { downloads: 1, classified: 1, replies: 1 };
+
+    it("ignores a voice message that is not for the bot", async () => {
+      expect(await send(voice)).toEqual(ignored);
+      expect(await send({ ...voice, reply_to_message: topicRoot() })).toEqual(ignored);
+      expect(await send({ ...voice, caption: "escuchen esto" })).toEqual(ignored);
+    });
+
+    it("hears a voice message that replies to the bot or mentions it", async () => {
+      expect(await send({ ...voice, reply_to_message: botMessage() })).toEqual(heard);
+      expect(await send({ ...voice, reply_to_message: topicRoot(), caption: "@test_bot" })).toEqual(heard);
+    });
+
+    it("ignores plain text in a topic the bot created", async () => {
+      expect(await send({ text: "qué hackathons hay", reply_to_message: topicRoot() })).toEqual(ignored);
+      expect(await send({ text: "@test_bot ayuda", reply_to_message: topicRoot() })).toEqual({ ...heard, downloads: 0 });
+    });
+  });
+
   it("replies with friendly failure message when audio transcription is empty", async () => {
     const { bot, replies } = makeBot({
       transcribeResult: "   ",
@@ -233,6 +297,7 @@ describe("Natural Language Adapter — Feedback Flows", () => {
         chat: { id: -100123456, type: "supergroup", title: "Dev Group" },
         from: { id: 42, is_bot: false, first_name: "Alice" },
         message_thread_id: 55,
+        reply_to_message: botMessage(),
         voice: {
           file_id: "voice-empty",
           file_unique_id: "voice-empty-unique",
@@ -260,6 +325,7 @@ describe("Natural Language Adapter — Feedback Flows", () => {
         chat: { id: -100123456, type: "supergroup", title: "Dev Group" },
         from: { id: 42, is_bot: false, first_name: "Alice" },
         message_thread_id: 55,
+        reply_to_message: botMessage(),
         voice: {
           file_id: "voice-throw",
           file_unique_id: "voice-throw-unique",

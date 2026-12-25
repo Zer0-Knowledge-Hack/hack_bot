@@ -98,7 +98,7 @@ Only a team admin MUST be able to run `/clickup_notify` and `/clickup_notify_off
 The system MUST refuse an event whose `X-Signature` is missing or wrong, and MUST announce only: task created, assignee added, status changed to one containing "review" or "revisión", and status of type `done` or `closed` unless its name contains "cancel", with the author's name, the task name and link. Only tasks of the configured list are read and announced.
 
 #### Scenario: Redelivery
-- **WHEN** the same change is delivered again
+- **WHEN** the same change is delivered again within 30 days
 - **THEN** it is announced once
 
 #### Scenario: New task

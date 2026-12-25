@@ -159,6 +159,23 @@ describe("ClickUp MCP task tracker", () => {
     ).rejects.toBeInstanceOf(TrackerUnavailableError);
   });
 
+  it("carries a reason code, never the server's text", async () => {
+    const hook = { workspaceId: "9", webhookId: "wh" };
+    const reasonOf = (tracker: ReturnType<typeof make>["tracker"]) =>
+      tracker.deleteWebhook(1, hook).then(
+        () => "resolved",
+        (err: { reason?: string }) => err.reason,
+      );
+
+    expect(await reasonOf(failing("ClickUp 400: Bad list secret-name."))).toBe("clickup-400");
+    expect(await reasonOf(failing("ClickUp 502: Bad Gateway."))).toBe("clickup-502");
+    expect(await reasonOf(failing("Only Workspace owners and admins can use this tool."))).toBe("role");
+    expect(await reasonOf(failing("The webhook was not found in the specified Workspace."))).toBe("webhook-not-found");
+    expect(await reasonOf(failing("Something with secret-name in it"))).toBe("tool-error");
+    expect(await reasonOf(make(() => ({ result: {} }), { httpStatus: 503 }).tracker)).toBe("mcp-503");
+    expect(await reasonOf(make(() => ({ result: {} }), { dropToolCalls: true }).tracker)).toBe("no-answer");
+  });
+
   it("reports an unanswered write as uncertain and never retries it", async () => {
     const lost = make(() => ({ result: {} }), { dropToolCalls: true });
     await expect(lost.tracker.createTask(1, { listId: "5", name: "Fix" })).rejects.toBeInstanceOf(
