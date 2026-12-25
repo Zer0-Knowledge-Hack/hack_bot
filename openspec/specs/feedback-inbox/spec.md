@@ -73,7 +73,20 @@ The system MUST allow team members to mark individual feedback notes or an entir
 - **WHEN** a named id matches no pending note, or more than one
 - **THEN** the system says so and archives nothing
 
-#### Scenario: Archive without naming notes
-- **WHEN** a team member asks to archive notes and names none
-- **THEN** the system asks for confirmation with the number of pending notes in scope
+#### Scenario: Archive the note replied to
+- **WHEN** a team member says "archivá esto", in text or by voice, replying to a bot message that shows one note id, or to the message the note was taken from
+- **THEN** that note is archived
+
+#### Scenario: Archive a described note
+- **WHEN** a team member refers to a note by what it is about or by its place in the list
+- **THEN** the system shows the note it understood and archives it only after confirmation
+- **AND** if several notes fit, lists them and archives nothing
+
+#### Scenario: Archive several notes
+- **WHEN** a team member asks for all the notes, or replies to a list without saying which one
+- **THEN** the system asks for confirmation with the number of notes
 - **AND** once confirmed, archives only the notes that were pending when it asked
+
+#### Scenario: Unclear note
+- **WHEN** the note cannot be told and more than one is pending
+- **THEN** the system asks which one and archives nothing

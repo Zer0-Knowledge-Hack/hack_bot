@@ -133,15 +133,32 @@ export function formatFeedbackDateSpan(startDate: number | null, endDate: number
   return `entre el ${startStr} y el ${endStr}`;
 }
 
+const EXCERPT_MAX = 100;
+
+function excerpt(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= EXCERPT_MAX ? line : `${line.slice(0, EXCERPT_MAX - 1)}…`;
+}
+
 export const feedbackCopy = {
-  recorded: (repo?: string | null): string =>
-    repo ? `✅ Nota guardada en el buzón para ${repo}.` : "✅ Nota guardada en el buzón.",
+  // The id lets a reply to this message refer to the note.
+  recorded: (id: string, repo?: string | null): string =>
+    `✅ Nota guardada en el buzón${repo ? ` para ${repo}` : ""} (${id.slice(0, 6)}).`,
   empty: "No hay observaciones pendientes en el buzón.",
   noSynthesis: "No hay observaciones pendientes para resumir.",
   archived: (count: number): string =>
     count === 1 ? "1 observación archivada." : `${count} observaciones archivadas.`,
   noteNotFound: (ref: string): string =>
     `No encontré una sola nota pendiente con el id ${ref.slice(0, 36)}. No archivé nada.`,
+  whichNote:
+    "¿Qué nota archivo? Responde al mensaje de la nota, dime de qué trata o pásame su id. Para archivar todas, di «archiva todas las notas».",
+  noNoteAbout: (query: string): string => `No encontré ninguna nota pendiente sobre «${excerpt(query)}».`,
+  archiveOne: (text: string): string => `archivar la nota «${excerpt(text)}»`,
+  severalNotes: (notes: Array<{ id: string; rawText: string }>): string =>
+    [
+      "Encontré varias notas. Responde a este mensaje diciendo cuál, por ejemplo «archiva la primera»:",
+      ...notes.slice(0, 10).map((n) => `• (${n.id.slice(0, 6)}) ${excerpt(n.rawText)}`),
+    ].join("\n"),
   voiceFailed:
     "No pude entender el mensaje de voz. Por favor intenta de nuevo o escribe tu mensaje.",
   summaryHeader: (count: number, dateSpan: string, repo?: string | null): string => {
