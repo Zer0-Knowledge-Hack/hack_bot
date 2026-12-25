@@ -31,10 +31,10 @@ function pullRequestPayload(overrides: Record<string, unknown> = {}) {
 function issuePayload(overrides: Record<string, unknown> = {}) {
   return {
     action: "opened",
-    number: 7,
     sender: { login: "octocat" },
     repository: { full_name: "octocat/hello-world" },
     issue: {
+      number: 7,
       title: "Something is broken",
       html_url: "https://github.com/octocat/hello-world/issues/7",
     },
