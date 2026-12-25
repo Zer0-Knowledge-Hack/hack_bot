@@ -123,6 +123,8 @@ export interface HandleNaturalLanguageInput {
   replyToMessageId?: number | null;
   // What the replied message says, or the part of it the user quoted.
   replyToText?: string | null;
+  // Whether this bot wrote the message replied to.
+  replyToBot?: boolean;
   // When the user replied to another user — promote/demote target hint.
   replyFromUserId?: number | null;
   sourceType?: FeedbackSource;
@@ -271,6 +273,7 @@ export async function handleNaturalLanguage(
     replyFromUserId: input.replyFromUserId ?? null,
     replyToMessageId: input.replyToMessageId ?? null,
     replyToText: input.replyToText ?? null,
+    replyToBot: input.replyToBot ?? false,
     classifiedText: input.classifiedText,
     sourceType: input.sourceType,
   }, deps);
@@ -316,6 +319,7 @@ interface DispatchCtx {
   replyFromUserId: number | null;
   replyToMessageId: number | null;
   replyToText: string | null;
+  replyToBot: boolean;
   classifiedText: string;
   sourceType?: FeedbackSource;
 }
@@ -486,30 +490,31 @@ async function archiveNotes(
   deps: HandleNaturalLanguageDeps,
   feedbackRepo: FeedbackRepo,
 ): Promise<HandleNaturalLanguageResult> {
-  const reply = (text: string): HandleNaturalLanguageResult => ({ kind: "reply", text });
+  const say = (text: string): HandleNaturalLanguageResult => ({ kind: "reply", text });
   const pending = await feedbackRepo.list(ctx.teamId, { status: "inbox" });
-  if (pending.length === 0) return reply(deps.copy.feedbackEmpty ?? feedbackCopy.empty);
+  if (pending.length === 0) return say(deps.copy.feedbackEmpty ?? feedbackCopy.empty);
   const scoped = await listFeedback(
     { teamId: ctx.teamId, threadId: ctx.threadId, repoHint: slots.repo },
     { feedbackRepo, repoTopicLinkRepo: deps.repoTopicLinkRepo },
   );
 
-  const selection = selectNotes({ pending, scoped, slots, replyText: ctx.replyToText });
+  const reply = ctx.replyToText ? { text: ctx.replyToText, fromBot: ctx.replyToBot } : null;
+  const selection = selectNotes({ pending, scoped, slots, reply });
   switch (selection.kind) {
     case "unknown-ref":
-      return reply(feedbackCopy.noteNotFound(selection.ref));
+      return say(feedbackCopy.noteNotFound(selection.ref));
     case "no-match":
-      return reply(feedbackCopy.noNoteAbout(selection.query));
+      return say(feedbackCopy.noNoteAbout(selection.query));
     case "ambiguous":
-      return reply(feedbackCopy.severalNotes(selection.notes));
+      return say(feedbackCopy.severalNotes(selection.notes));
     case "unspecified":
-      return reply(scoped.length === 0 ? (deps.copy.feedbackEmpty ?? feedbackCopy.empty) : feedbackCopy.whichNote);
+      return say(scoped.length === 0 ? (deps.copy.feedbackEmpty ?? feedbackCopy.empty) : feedbackCopy.whichNote);
     case "exact": {
       const { updatedCount } = await archiveFeedback(
         { teamId: ctx.teamId, noteIds: selection.notes.map((n) => n.id) },
         { feedbackRepo, logger: deps.logger },
       );
-      return reply((deps.copy.feedbackArchived ?? feedbackCopy.archived)(updatedCount));
+      return say((deps.copy.feedbackArchived ?? feedbackCopy.archived)(updatedCount));
     }
     case "inferred":
       return confirmArchive(selection.notes, ctx, deps);

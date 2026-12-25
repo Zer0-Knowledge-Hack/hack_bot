@@ -1203,7 +1203,7 @@ describe("handleNaturalLanguage", () => {
         for (const id of ids) await save(id);
         const say = (classifiedText: string, replyToMessageId: number | null = null, replyToText?: string) =>
           handleNaturalLanguage(
-            { chatId: 10, threadId: null, callerTelegramUserId: 20, classifiedText, replyToMessageId, replyToText },
+            { chatId: 10, threadId: null, callerTelegramUserId: 20, classifiedText, replyToMessageId, replyToText, replyToBot: true },
             made.deps,
           );
         const archived = () =>
@@ -1252,6 +1252,13 @@ describe("handleNaturalLanguage", () => {
         expect(result).toMatchObject({ kind: "reply", text: expect.stringContaining("(a1b2c3)") });
         expect(result).toMatchObject({ kind: "reply", text: expect.stringContaining("(c0ffee)") });
         expect(bot.archived()).toEqual([]);
+      });
+
+      it("says how many candidates it left out", async () => {
+        const ids = Array.from({ length: 12 }, (_, i) => `${String(i).padStart(6, "0")}-x`);
+        const bot = await withNotes({ noteQuery: "text" }, ids);
+        const result = await bot.say("archivá la del texto");
+        expect(result).toMatchObject({ kind: "reply", text: expect.stringMatching(/\n…y 2 más\.$/) });
       });
 
       it("asks which note instead of offering all of them", async () => {

@@ -22,16 +22,39 @@ const DARK = note("dddddd00-3", "El login se ve mal en modo oscuro");
 const all = [SAVE, LOGIN, DARK];
 const list = "📥 Observaciones pendientes (2):\n• (c0ffee) 24 dic: El login falla\n• (a1b2c3) 24 dic: El botón";
 
-const pick = (slots: NlSlots, replyText: string | null = null, notes = all) => {
-  const result = selectNotes({ pending: notes, scoped: notes, slots, replyText });
+const pick = (slots: NlSlots, replyText: string | null = null, notes = all, fromBot = true) => {
+  const reply = replyText === null ? null : { text: replyText, fromBot };
+  const result = selectNotes({ pending: notes, scoped: notes, slots, reply });
   return "notes" in result ? [result.kind, ...result.notes.map((n) => n.id)] : [result.kind];
 };
 
 describe("selectNotes", () => {
   it("takes 'this' from the message replied to", () => {
     expect(pick({}, "✅ Nota guardada en el buzón (a1b2c3).")).toEqual(["exact", SAVE.id]);
-    // The person's own message that became the note.
-    expect(pick({}, "@bot anotá: el boton de guardar no responde")).toEqual(["exact", SAVE.id]);
+    expect(pick({}, "✅ Nota guardada en el buzón para puls3 (a1b2c3).")).toEqual(["exact", SAVE.id]);
+    // One quoted line of a list.
+    expect(pick({}, "• (a1b2c3) 24 dic: El botón")).toEqual(["exact", SAVE.id]);
+  });
+
+  it("confirms a note matched by its text, which may only be part of the message", () => {
+    expect(pick({}, "@bot anotá: el boton de guardar no responde", all, false)).toEqual(["inferred", SAVE.id]);
+    const short = note("eeeeee00-4", "no carga");
+    expect(pick({}, "el panel no carga el mapa", [short, LOGIN], false)).toEqual(["inferred", short.id]);
+  });
+
+  it("reads ids only from the bot's messages, where the bot writes them", () => {
+    expect(pick({}, "✅ Nota guardada en el buzón (a1b2c3).", all, false)).toEqual(["unspecified"]);
+    expect(pick({}, "mirá el commit (a1b2c3)", all, false)).toEqual(["unspecified"]);
+    expect(pick({}, "Resumen: falla desde el commit (a1b2c3).")).toEqual(["unspecified"]);
+    // A color or a commit in the original message does not hide the note.
+    const color = note("eeeeee00-4", "el fondo (ffffff) no se ve");
+    expect(pick({}, "anotá: el fondo (ffffff) no se ve", [color, LOGIN], false)).toEqual(["inferred", color.id]);
+    // Nor does one inside the text of a listed note.
+    expect(pick({}, "• (c0ffee) 24 dic: falla desde (a1b2c3)")).toEqual(["exact", LOGIN.id]);
+  });
+
+  it("confirms the only note left of a list", () => {
+    expect(pick({}, list, [SAVE, DARK])).toEqual(["inferred", SAVE.id]);
   });
 
   it("keeps to the listed notes when replying to a list", () => {
@@ -50,6 +73,19 @@ describe("selectNotes", () => {
 
   it("trusts the reply when the description matches nothing", () => {
     expect(pick({ noteQuery: "esta nota" }, "✅ Nota guardada en el buzón (a1b2c3).")).toEqual(["exact", SAVE.id]);
+  });
+
+  it("confirms when the reply and the words disagree", () => {
+    const saved = "✅ Nota guardada en el buzón (a1b2c3).";
+    expect(pick({ noteQuery: "pagos" }, saved)).toEqual(["inferred", SAVE.id]);
+    expect(pick({ notePosition: 2 }, saved)).toEqual(["inferred", SAVE.id]);
+  });
+
+  it("finds a note by a two-letter word, only when it is a whole word", () => {
+    const ui = note("eeeeee00-4", "La UI parpadea");
+    const quiz = note("ffffff00-5", "El uinput del quiz falla");
+    expect(pick({ noteQuery: "la de UI" }, null, [ui, quiz])).toEqual(["inferred", ui.id]);
+    expect(pick({ noteQuery: "la de QA" }, null, [ui, quiz])).toEqual(["no-match"]);
   });
 
   it("finds a note by its place in the list", () => {

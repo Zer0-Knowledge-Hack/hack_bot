@@ -434,6 +434,7 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
           classifiedText: eligibility.classifiedText,
           replyToMessageId,
           replyToText: repliedText(ctx),
+          replyToBot: replyFromId === botId,
           replyFromUserId,
         },
         {
@@ -520,6 +521,7 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
           classifiedText: transcript,
           replyToMessageId,
           replyToText: repliedText(ctx),
+          replyToBot: replyFromId === botId,
           replyFromUserId,
           sourceType: "voice",
         },

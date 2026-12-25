@@ -141,7 +141,8 @@ function excerpt(text: string): string {
 }
 
 export const feedbackCopy = {
-  // The id lets a reply to this message refer to the note.
+  // The id lets a reply to this message refer to the note. note-selection.ts
+  // reads it back from here and from the list lines below.
   recorded: (id: string, repo?: string | null): string =>
     `✅ Nota guardada en el buzón${repo ? ` para ${repo}` : ""} (${id.slice(0, 6)}).`,
   empty: "No hay observaciones pendientes en el buzón.",
@@ -158,6 +159,7 @@ export const feedbackCopy = {
     [
       "Encontré varias notas. Responde a este mensaje diciendo cuál, por ejemplo «archiva la primera»:",
       ...notes.slice(0, 10).map((n) => `• (${n.id.slice(0, 6)}) ${excerpt(n.rawText)}`),
+      ...(notes.length > 10 ? [`…y ${notes.length - 10} más.`] : []),
     ].join("\n"),
   voiceFailed:
     "No pude entender el mensaje de voz. Por favor intenta de nuevo o escribe tu mensaje.",
