@@ -21,7 +21,7 @@ interface RawPayload {
   sender?: { login?: unknown };
   repository?: { full_name?: unknown };
   pull_request?: { title?: unknown; html_url?: unknown; merged?: unknown };
-  issue?: { title?: unknown; html_url?: unknown };
+  issue?: { number?: unknown; title?: unknown; html_url?: unknown };
   requested_reviewer?: { login?: unknown };
   requested_team?: { slug?: unknown };
 }
@@ -53,7 +53,9 @@ export function mapGithubEvent(
   const org = repo.slice(0, repo.indexOf("/"));
 
   const action = asString(raw.action);
-  const number = typeof raw.number === "number" ? raw.number : null;
+  // Only pull_request carries a root `number`; issues nest it in `issue`.
+  const rawNumber = githubEventType === "issues" ? raw.issue?.number : raw.number;
+  const number = typeof rawNumber === "number" ? rawNumber : null;
   const actor = asString(raw.sender?.login);
   if (action === null || number === null || actor === null) return null;
 
