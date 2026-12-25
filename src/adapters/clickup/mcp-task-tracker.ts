@@ -9,6 +9,7 @@ import {
   TrackerUnavailableError,
   TrackerWebhookRefusedError,
   TrackerWriteUncertainError,
+  type TrackerFailureReason,
 } from "../../domain/errors";
 import type { TaskTracker, TrackerWebhooks } from "../../domain/ports";
 
@@ -33,6 +34,14 @@ export interface ClickUpTaskTrackerOptions {
   fetch(request: Request): Promise<Response>;
 }
 
+function toReason(message: string): TrackerFailureReason {
+  const status = /^ClickUp (\d{3})\b/.exec(message)?.[1];
+  if (status) return `clickup-${Number(status)}`;
+  if (message.startsWith("Only Workspace owners and admins")) return "role";
+  if (message.startsWith("The webhook was not found")) return "webhook-not-found";
+  return "tool-error";
+}
+
 // The server reports failures as tool error text; these are its documented
 // prefixes (clickup-mcp docs/usage.md "Errors" and its login).
 function toDomainError(message: string, write: boolean, tool: Tool): Error {
@@ -40,14 +49,15 @@ function toDomainError(message: string, write: boolean, tool: Tool): Error {
     return new TrackerNotConnectedError();
   }
   if (message.startsWith("ClickUp 429")) return new TrackerRateLimitedError("Rate limited");
+  const reason = toReason(message);
   if (tool === "create_webhook") {
     if (message.startsWith("The endpoint is not an allowed destination")) return new TrackerWebhookRefusedError("endpoint");
-    if (message.startsWith("Only Workspace owners and admins")) return new TrackerWebhookRefusedError("role");
+    if (reason === "role") return new TrackerWebhookRefusedError("role");
   }
   if (write && (message.includes("may or may not have been applied") || /^ClickUp 5\d\d/.test(message))) {
-    return new TrackerWriteUncertainError("Write without a definite answer");
+    return new TrackerWriteUncertainError("Write without a definite answer", reason);
   }
-  return new TrackerUnavailableError("Task tracker unavailable");
+  return new TrackerUnavailableError("Task tracker unavailable", reason);
 }
 
 export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): TaskTracker & TrackerWebhooks {
@@ -68,8 +78,12 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
       await client.connect(
         new StreamableHTTPClientTransport(url, {
           fetch: async (input, init) => {
-            const response = await options.fetch(new Request(input, init));
-            status = response.status;
+            const request = new Request(input, init);
+            // The client also tries an optional GET stream, which says nothing about the call.
+            const isCall = request.method === "POST";
+            if (isCall) status = 0;
+            const response = await options.fetch(request);
+            if (isCall) status = response.status;
             return response;
           },
           requestInit: { headers: { Authorization: `Bearer ${token}` } },
@@ -82,8 +96,9 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
       // A refused request never ran the tool.
       if (status === 401) throw new TrackerNotConnectedError();
       if (status === 429) throw new TrackerRateLimitedError("Rate limited");
-      if (write && sent) throw new TrackerWriteUncertainError("Write without a definite answer");
-      throw new TrackerUnavailableError("Task tracker unavailable");
+      const reason: TrackerFailureReason = status >= 300 ? `mcp-${status}` : "no-answer";
+      if (write && sent) throw new TrackerWriteUncertainError("Write without a definite answer", reason);
+      throw new TrackerUnavailableError("Task tracker unavailable", reason);
     } finally {
       await client.close().catch(() => {});
     }
@@ -94,8 +109,8 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
     try {
       return JSON.parse(text) as unknown;
     } catch {
-      if (write) throw new TrackerWriteUncertainError("Unreadable write answer");
-      throw new TrackerUnavailableError("Unreadable answer");
+      if (write) throw new TrackerWriteUncertainError("Unreadable write answer", "unreadable-answer");
+      throw new TrackerUnavailableError("Unreadable answer", "unreadable-answer");
     }
   }
 

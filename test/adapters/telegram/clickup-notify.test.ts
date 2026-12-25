@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { clickupCopy } from "../../../src/adapters/telegram/copy";
 import { TrackerUnavailableError, TrackerWebhookRefusedError } from "../../../src/domain/errors";
 import { fakeTaskTracker, makeClickUpBot, TEAM } from "../../support/clickup-bot";
@@ -85,6 +85,36 @@ describe("/clickup_notify", () => {
     await bot.send("/clickup_notify", "topic");
     expect(bot.replies[0]?.text).toBe(clickupCopy.notifyFailed);
     expect(await bot.trackerWebhookRepo.findByTeam(TEAM)).toBeNull();
+  });
+});
+
+describe("webhook failure logs", () => {
+  it("say why ClickUp refused to create or delete the webhook", async () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const tracker = fakeTaskTracker({
+      createWebhook: async () => {
+        throw new TrackerUnavailableError("nope", "clickup-400");
+      },
+      deleteWebhook: async () => {
+        throw new TrackerUnavailableError("nope", "webhook-not-found");
+      },
+    });
+    const bot = await withList("admin", tracker);
+    await bot.trackerWebhookRepo.save(
+      { teamId: TEAM, webhookId: "wh-0", workspaceId: "9", listId: "5", threadId: 7, adminTelegramUserId: 1 },
+      "s",
+      0,
+    );
+    await bot.send("/clickup_notify", "topic");
+    const logs = spy.mock.calls.map(([line]) => JSON.parse(line as string) as Record<string, unknown>);
+    spy.mockRestore();
+
+    expect(logs).toContainEqual(
+      expect.objectContaining({ event: "clickup-delete-webhook", outcome: "error", reason: "webhook-not-found" }),
+    );
+    expect(logs).toContainEqual(
+      expect.objectContaining({ event: "clickup-create-webhook", outcome: "error", reason: "clickup-400" }),
+    );
   });
 });
 

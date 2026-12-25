@@ -260,7 +260,21 @@ export class TrackerNotConnectedError extends DomainError {
   }
 }
 export class TrackerRateLimitedError extends DomainError {}
-export class TrackerUnavailableError extends DomainError {}
+// Why a tracker call failed, for the logs: fixed codes and HTTP statuses only,
+// never the server's text.
+export type TrackerFailureReason =
+  | "role"
+  | "webhook-not-found"
+  | "tool-error"
+  | "no-answer"
+  | "unreadable-answer"
+  | `clickup-${number}`
+  | `mcp-${number}`;
+export class TrackerUnavailableError extends DomainError {
+  constructor(message: string, readonly reason?: TrackerFailureReason) {
+    super(message);
+  }
+}
 // The server refused to create a webhook: the person's Workspace role, or this
 // bot's URL missing from the server's allowed destinations.
 export class TrackerWebhookRefusedError extends DomainError {
@@ -270,4 +284,8 @@ export class TrackerWebhookRefusedError extends DomainError {
 }
 export class TrackerConfirmationError extends DomainError {}
 // A write got no definite answer: it may exist, so it is never retried.
-export class TrackerWriteUncertainError extends DomainError {}
+export class TrackerWriteUncertainError extends DomainError {
+  constructor(message: string, readonly reason?: TrackerFailureReason) {
+    super(message);
+  }
+}
