@@ -8,7 +8,7 @@ Lets team members drive every existing group bot capability by speaking Spanish 
 
 ### Requirement: Group-Only Eligible Delivery
 
-The system MUST accept natural-language handling only in group or supergroup chats (General and topics). The system MUST NOT run the NL path for private (DM) chats. Under Telegram privacy mode, an eligible NL message MUST be either (a) text or voice that `@`-mentions the bot username from `BOT_INFO`, or (b) a text or voice reply to a message authored by the bot. Other plain-text group messages MUST be ignored without error. When an eligible message is a voice note (`message:voice`), the system MUST transcribe the audio to text via Whisper Speech-to-Text before passing the transcribed text to intent classification. Recognized bot commands MUST continue to use the command handlers and MUST NOT also be classified as NL.
+The system MUST accept natural-language handling only in group or supergroup chats (General and topics). The system MUST NOT run the NL path for private (DM) chats. Under Telegram privacy mode, an eligible NL message MUST be either (a) text or voice that `@`-mentions the bot username from `BOT_INFO`, or (b) a text or voice reply to a message authored by the bot. A message in a forum topic that Telegram links only to the service message that created the topic is not a reply. Other group messages, text or voice, in General or in a topic, MUST be ignored without error, and ignored voice notes MUST NOT be downloaded or transcribed. When an eligible message is a voice note (`message:voice`), the system MUST transcribe the audio to text via Whisper Speech-to-Text before passing the transcribed text to intent classification. Recognized bot commands MUST continue to use the command handlers and MUST NOT also be classified as NL.
 
 #### Scenario: @mention in General is eligible
 
@@ -48,6 +48,12 @@ The system MUST accept natural-language handling only in group or supergroup cha
 - THEN the system downloads the voice note audio
 - AND transcribes it via Whisper STT
 - AND passes the transcribed text to the NL classifier
+
+#### Scenario: Voice note between people in a topic is ignored
+
+- GIVEN a forum topic, including one the bot created
+- WHEN a member sends a voice note without mentioning the bot and not as a reply to a bot message
+- THEN the system ignores it without downloading, transcribing or classifying it
 
 ### Requirement: Closed Intent Coverage
 
