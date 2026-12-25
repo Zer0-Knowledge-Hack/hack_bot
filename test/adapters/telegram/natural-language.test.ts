@@ -418,6 +418,55 @@ describe("Natural Language Adapter — Feedback Flows", () => {
     expect(replies[0]?.text).toContain("Resumen sintético de 1 notas.");
   });
 
+  it("archives the note a text or a voice message replies to", async () => {
+    for (const kind of ["text", "quote", "voice"] as const) {
+      const { bot, deps, replies, teamId, membershipId } = makeBot({
+        intentClassifierFn: () => ({ intent: "archive_feedback", confidence: 0.9, slots: {} }),
+      });
+      for (const id of ["a1b2c3d4-1", "c0ffee00-2"]) {
+        await deps.feedbackRepo.save(teamId, {
+          id,
+          teamId,
+          authorMembershipId: membershipId,
+          repoHint: null,
+          rawText: `Bug ${id}`,
+          sourceType: "text",
+          status: "inbox",
+          createdAt: 1700000000000,
+          updatedAt: 1700000000000,
+        });
+      }
+      const chat = { id: -100123456, type: "supergroup" as const, title: "Dev Group" };
+      await bot.handleUpdate({
+        update_id: nextUpdateId++,
+        message: {
+          message_id: 300,
+          date: 0,
+          chat,
+          from: { id: 42, is_bot: false, first_name: "Alice" },
+          reply_to_message: {
+            message_id: 299,
+            date: 0,
+            chat,
+            from: { ...bot.botInfo },
+            // Quoting one line of a list narrows the reply to that line.
+            text:
+              kind === "quote"
+                ? "• (c0ffee) 24 dic: Bug\n• (a1b2c3) 24 dic: Bug"
+                : "✅ Nota guardada en el buzón (a1b2c3).",
+          },
+          ...(kind === "quote" ? { quote: { text: "• (a1b2c3) 24 dic: Bug", position: 0 } } : {}),
+          ...(kind === "voice"
+            ? { voice: { file_id: "v", file_unique_id: "vu", duration: 1 } }
+            : { text: "archivá esto" }),
+        },
+      } as unknown as Update);
+
+      expect(replies.map((r) => r.text)).toEqual(["1 observación archivada."]);
+      expect(deps.feedbackRepo.rows.filter((r) => r.status === "triaged").map((r) => r.id)).toEqual(["a1b2c3d4-1"]);
+    }
+  });
+
   it("archives feedback via natural language", async () => {
     const { bot, deps, replies, teamId, membershipId } = makeBot({
       intentClassifierFn: () => ({

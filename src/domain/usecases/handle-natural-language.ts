@@ -71,7 +71,8 @@ import {
   type FeedbackSynthesizer,
   type SynthesizedFeedbackSummary,
 } from "./synthesize-feedback";
-import { archiveFeedback, resolveNoteRefs } from "./archive-feedback";
+import { archiveFeedback } from "./archive-feedback";
+import { selectNotes } from "../nl/note-selection";
 import { feedbackCopy, formatFeedbackDateSpan, formatShortDate } from "../copy";
 
 export interface NlCopyBag {
@@ -107,7 +108,7 @@ export interface NlCopyBag {
   confirmPrompt: (summary: string) => string;
   confirmSummaries: NlConfirmSummaries;
   resolveCopy: ResolveNlConfirmationCopy;
-  feedbackRecorded?: (repo?: string | null) => string;
+  feedbackRecorded?: (id: string, repo?: string | null) => string;
   feedbackEmpty?: string;
   feedbackNoSynthesis?: string;
   feedbackArchived?: (count: number) => string;
@@ -120,6 +121,10 @@ export interface HandleNaturalLanguageInput {
   classifiedText: string;
   // When the user replied to a bot message — used for confirm lexicon path.
   replyToMessageId?: number | null;
+  // What the replied message says, or the part of it the user quoted.
+  replyToText?: string | null;
+  // Whether this bot wrote the message replied to.
+  replyToBot?: boolean;
   // When the user replied to another user — promote/demote target hint.
   replyFromUserId?: number | null;
   sourceType?: FeedbackSource;
@@ -267,6 +272,8 @@ export async function handleNaturalLanguage(
     inDataChannel,
     replyFromUserId: input.replyFromUserId ?? null,
     replyToMessageId: input.replyToMessageId ?? null,
+    replyToText: input.replyToText ?? null,
+    replyToBot: input.replyToBot ?? false,
     classifiedText: input.classifiedText,
     sourceType: input.sourceType,
   }, deps);
@@ -311,6 +318,8 @@ interface DispatchCtx {
   inDataChannel: boolean;
   replyFromUserId: number | null;
   replyToMessageId: number | null;
+  replyToText: string | null;
+  replyToBot: boolean;
   classifiedText: string;
   sourceType?: FeedbackSource;
 }
@@ -374,7 +383,7 @@ async function dispatchIntent(
           },
         );
         const copyFn = deps.copy.feedbackRecorded ?? feedbackCopy.recorded;
-        return { kind: "reply", text: copyFn(note.repoHint) };
+        return { kind: "reply", text: copyFn(note.id, note.repoHint) };
       }
       case "list_feedback": {
         if (!deps.feedbackRepo) {
@@ -445,17 +454,7 @@ async function dispatchIntent(
         if (!deps.feedbackRepo) {
           return { kind: "reply", text: deps.copy.notConfigured };
         }
-        if (!slots.noteIds?.length) return await confirmArchiveAll(slots, ctx, deps, deps.feedbackRepo);
-
-        const pending = await deps.feedbackRepo.list(ctx.teamId, { status: "inbox" });
-        const resolved = resolveNoteRefs(pending, slots.noteIds);
-        if (!resolved.ok) return { kind: "reply", text: feedbackCopy.noteNotFound(resolved.ref) };
-        const result = await archiveFeedback(
-          { teamId: ctx.teamId, noteIds: resolved.noteIds },
-          { feedbackRepo: deps.feedbackRepo, logger: deps.logger },
-        );
-        const copyFn = deps.copy.feedbackArchived ?? feedbackCopy.archived;
-        return { kind: "reply", text: copyFn(result.updatedCount) };
+        return await archiveNotes(slots, ctx, deps, deps.feedbackRepo);
       }
       case "list_my_tasks": {
         const { taskTracker, trackerSettingsRepo, formatMyTasks } = deps;
@@ -483,27 +482,59 @@ async function dispatchIntent(
   }
 }
 
-// Archiving without naming notes covers the whole pending list, so it is
-// confirmed first. The ids are fixed now: later notes are not archived.
-async function confirmArchiveAll(
+// A note pointed at by its id or by a reply is archived right away. Anything
+// understood from the words is confirmed first, showing what was understood.
+async function archiveNotes(
   slots: NlSlots,
   ctx: DispatchCtx,
   deps: HandleNaturalLanguageDeps,
   feedbackRepo: FeedbackRepo,
 ): Promise<HandleNaturalLanguageResult> {
-  const pending = await listFeedback(
+  const say = (text: string): HandleNaturalLanguageResult => ({ kind: "reply", text });
+  const pending = await feedbackRepo.list(ctx.teamId, { status: "inbox" });
+  if (pending.length === 0) return say(deps.copy.feedbackEmpty ?? feedbackCopy.empty);
+  const scoped = await listFeedback(
     { teamId: ctx.teamId, threadId: ctx.threadId, repoHint: slots.repo },
     { feedbackRepo, repoTopicLinkRepo: deps.repoTopicLinkRepo },
   );
-  const [first] = pending;
-  if (!first) return { kind: "reply", text: deps.copy.feedbackEmpty ?? feedbackCopy.empty };
 
-  const sameRepo = pending.every((n) => n.repoHint === first.repoHint);
-  const confirmed: NlSlots = {
-    noteIds: pending.map((n) => n.id),
-    ...(sameRepo && first.repoHint ? { repo: first.repoHint } : {}),
-  };
-  const summary = confirmSummaryFor("archive_feedback", confirmed, deps.copy.confirmSummaries);
+  const reply = ctx.replyToText ? { text: ctx.replyToText, fromBot: ctx.replyToBot } : null;
+  const selection = selectNotes({ pending, scoped, slots, reply });
+  switch (selection.kind) {
+    case "unknown-ref":
+      return say(feedbackCopy.noteNotFound(selection.ref));
+    case "no-match":
+      return say(feedbackCopy.noNoteAbout(selection.query));
+    case "ambiguous":
+      return say(feedbackCopy.severalNotes(selection.notes));
+    case "unspecified":
+      return say(scoped.length === 0 ? (deps.copy.feedbackEmpty ?? feedbackCopy.empty) : feedbackCopy.whichNote);
+    case "exact": {
+      const { updatedCount } = await archiveFeedback(
+        { teamId: ctx.teamId, noteIds: selection.notes.map((n) => n.id) },
+        { feedbackRepo, logger: deps.logger },
+      );
+      return say((deps.copy.feedbackArchived ?? feedbackCopy.archived)(updatedCount));
+    }
+    case "inferred":
+      return confirmArchive(selection.notes, ctx, deps);
+  }
+}
+
+// The ids are fixed now, so notes added before the answer are not archived.
+async function confirmArchive(
+  notes: FeedbackNote[],
+  ctx: DispatchCtx,
+  deps: HandleNaturalLanguageDeps,
+): Promise<HandleNaturalLanguageResult> {
+  const [first] = notes;
+  const repo = notes.every((n) => n.repoHint === first?.repoHint) ? first?.repoHint : null;
+  const slots: NlSlots = { noteIds: notes.map((n) => n.id), ...(repo ? { repo } : {}) };
+  const summary =
+    first && notes.length === 1
+      ? feedbackCopy.archiveOne(first.rawText)
+      : confirmSummaryFor("archive_feedback", slots, deps.copy.confirmSummaries);
+  if (!summary) return { kind: "reply", text: deps.copy.unknown };
   return createNlConfirmation(
     {
       teamId: ctx.teamId,
@@ -511,8 +542,8 @@ async function confirmArchiveAll(
       threadId: ctx.threadId,
       actorMembershipId: ctx.actorMembershipId,
       intent: "archive_feedback",
-      slots: confirmed,
-      confirmText: deps.copy.confirmPrompt(summary!),
+      slots,
+      confirmText: deps.copy.confirmPrompt(summary),
     },
     deps,
   );

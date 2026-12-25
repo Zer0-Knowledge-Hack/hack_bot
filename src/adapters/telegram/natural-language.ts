@@ -117,6 +117,12 @@ function repliedMessage(ctx: Context) {
   return replied?.forum_topic_created ? undefined : replied;
 }
 
+// A quoted part says more precisely what the reply is about.
+function repliedText(ctx: Context): string | null {
+  const replied = repliedMessage(ctx);
+  return ctx.message?.quote?.text ?? replied?.text ?? replied?.caption ?? null;
+}
+
 function chatTypeOf(ctx: Context): "private" | "group" | "supergroup" | "channel" | null {
   const type = ctx.chat?.type;
   if (type === "private" || type === "group" || type === "supergroup" || type === "channel") {
@@ -427,6 +433,8 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
           callerTelegramUserId: from.id,
           classifiedText: eligibility.classifiedText,
           replyToMessageId,
+          replyToText: repliedText(ctx),
+          replyToBot: replyFromId === botId,
           replyFromUserId,
         },
         {
@@ -512,6 +520,8 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
           callerTelegramUserId: from.id,
           classifiedText: transcript,
           replyToMessageId,
+          replyToText: repliedText(ctx),
+          replyToBot: replyFromId === botId,
           replyFromUserId,
           sourceType: "voice",
         },
