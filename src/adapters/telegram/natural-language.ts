@@ -1,7 +1,7 @@
 import type { Bot, Context, NextFunction } from "grammy";
 import type { FeedbackNote, Membership, ProfileField, RepoTopicLink } from "../../domain/entities";
 import type { MembershipId, TeamId } from "../../domain/ids";
-import { isEligibleNlMessage } from "../../domain/nl/eligibility";
+import { isEligibleNlMessage, messageMentionsBot } from "../../domain/nl/eligibility";
 import { joinLinesWithinLimit } from "../../domain/text-limit";
 import type {
   AnalysisJobQueue,
@@ -108,6 +108,13 @@ function isBotCommandMessage(ctx: Context): boolean {
   const entities = ctx.message?.entities;
   if (!entities) return false;
   return entities.some((e) => e.type === "bot_command");
+}
+
+// Telegram sends a plain message in a topic as a reply to the service message
+// that created the topic, which nobody chose to answer.
+function repliedMessage(ctx: Context) {
+  const replied = ctx.message?.reply_to_message;
+  return replied?.forum_topic_created ? undefined : replied;
 }
 
 function chatTypeOf(ctx: Context): "private" | "group" | "supergroup" | "channel" | null {
@@ -385,7 +392,8 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
     }
 
     const botId = bot.botInfo.id;
-    const replyFrom = ctx.message?.reply_to_message?.from;
+    const repliedTo = repliedMessage(ctx);
+    const replyFrom = repliedTo?.from;
     const replyFromId = replyFrom?.id;
     const eligibility = isEligibleNlMessage({
       chatType,
@@ -407,7 +415,7 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
       return;
     }
 
-    const replyToMessageId = ctx.message?.reply_to_message?.message_id ?? null;
+    const replyToMessageId = repliedTo?.message_id ?? null;
     const replyFromUserId =
       replyFrom && !replyFrom.is_bot ? replyFrom.id : null;
 
@@ -466,24 +474,14 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
     }
 
     const botId = bot.botInfo.id;
-    const replyFrom = ctx.message?.reply_to_message?.from;
+    const repliedTo = repliedMessage(ctx);
+    const replyFrom = repliedTo?.from;
     const replyFromId = replyFrom?.id;
     const isReplyToBot = replyFromId === botId;
 
-    const caption = ctx.message?.caption;
-    const eligibility = isEligibleNlMessage({
-      chatType,
-      text: caption ?? "",
-      botUsername,
-      botId,
-      isCommand: false,
-      replyFromBotId: isReplyToBot ? botId : null,
-    });
-
-    const inTopic = ctx.message?.message_thread_id !== undefined;
-    const eligibleVoice = eligibility.eligible || isReplyToBot || inTopic;
-
-    if (!eligibleVoice) {
+    // Transcribing and classifying cost quota, so only for the bot's messages.
+    const addressed = isReplyToBot || messageMentionsBot(ctx.message?.caption ?? "", botUsername);
+    if (!addressed) {
       await next();
       return;
     }
@@ -504,7 +502,7 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
         return;
       }
 
-      const replyToMessageId = ctx.message?.reply_to_message?.message_id ?? null;
+      const replyToMessageId = repliedTo?.message_id ?? null;
       const replyFromUserId = replyFrom && !replyFrom.is_bot ? replyFrom.id : null;
 
       const result = await handleNaturalLanguage(
