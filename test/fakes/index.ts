@@ -770,12 +770,15 @@ export function fakeFeedbackRepo(): FeedbackRepo & { rows: FeedbackNote[] } {
     },
     updateStatus: async (teamId, noteIds, status) => {
       const idSet = new Set(noteIds);
+      let changed = 0;
       for (const row of rows) {
-        if (row.teamId === teamId && idSet.has(row.id)) {
+        if (row.teamId === teamId && idSet.has(row.id) && row.status !== status) {
+          changed += 1;
           row.status = status;
           row.updatedAt = Date.now();
         }
       }
+      return changed;
     },
   };
 }

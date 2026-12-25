@@ -71,7 +71,7 @@ import {
   type FeedbackSynthesizer,
   type SynthesizedFeedbackSummary,
 } from "./synthesize-feedback";
-import { archiveFeedback } from "./archive-feedback";
+import { archiveFeedback, resolveNoteRefs } from "./archive-feedback";
 import { feedbackCopy, formatFeedbackDateSpan, formatShortDate } from "../copy";
 
 export interface NlCopyBag {
@@ -445,30 +445,14 @@ async function dispatchIntent(
         if (!deps.feedbackRepo) {
           return { kind: "reply", text: deps.copy.notConfigured };
         }
-        let noteIds = slots.noteIds ?? [];
-        if (noteIds.length === 0) {
-          const pending = await listFeedback(
-            {
-              teamId: ctx.teamId,
-              threadId: ctx.threadId,
-              repoHint: slots.repo,
-            },
-            {
-              feedbackRepo: deps.feedbackRepo,
-              repoTopicLinkRepo: deps.repoTopicLinkRepo,
-            },
-          );
-          noteIds = pending.map((n) => n.id);
-        }
+        if (!slots.noteIds?.length) return await confirmArchiveAll(slots, ctx, deps, deps.feedbackRepo);
+
+        const pending = await deps.feedbackRepo.list(ctx.teamId, { status: "inbox" });
+        const resolved = resolveNoteRefs(pending, slots.noteIds);
+        if (!resolved.ok) return { kind: "reply", text: feedbackCopy.noteNotFound(resolved.ref) };
         const result = await archiveFeedback(
-          {
-            teamId: ctx.teamId,
-            noteIds,
-          },
-          {
-            feedbackRepo: deps.feedbackRepo,
-            logger: deps.logger,
-          },
+          { teamId: ctx.teamId, noteIds: resolved.noteIds },
+          { feedbackRepo: deps.feedbackRepo, logger: deps.logger },
         );
         const copyFn = deps.copy.feedbackArchived ?? feedbackCopy.archived;
         return { kind: "reply", text: copyFn(result.updatedCount) };
@@ -497,6 +481,41 @@ async function dispatchIntent(
   } catch (err) {
     return mapReadError(err, intent, ctx.teamId, deps);
   }
+}
+
+// Archiving without naming notes covers the whole pending list, so it is
+// confirmed first. The ids are fixed now: later notes are not archived.
+async function confirmArchiveAll(
+  slots: NlSlots,
+  ctx: DispatchCtx,
+  deps: HandleNaturalLanguageDeps,
+  feedbackRepo: FeedbackRepo,
+): Promise<HandleNaturalLanguageResult> {
+  const pending = await listFeedback(
+    { teamId: ctx.teamId, threadId: ctx.threadId, repoHint: slots.repo },
+    { feedbackRepo, repoTopicLinkRepo: deps.repoTopicLinkRepo },
+  );
+  const [first] = pending;
+  if (!first) return { kind: "reply", text: deps.copy.feedbackEmpty ?? feedbackCopy.empty };
+
+  const sameRepo = pending.every((n) => n.repoHint === first.repoHint);
+  const confirmed: NlSlots = {
+    noteIds: pending.map((n) => n.id),
+    ...(sameRepo && first.repoHint ? { repo: first.repoHint } : {}),
+  };
+  const summary = confirmSummaryFor("archive_feedback", confirmed, deps.copy.confirmSummaries);
+  return createNlConfirmation(
+    {
+      teamId: ctx.teamId,
+      chatId: ctx.chatId,
+      threadId: ctx.threadId,
+      actorMembershipId: ctx.actorMembershipId,
+      intent: "archive_feedback",
+      slots: confirmed,
+      confirmText: deps.copy.confirmPrompt(summary!),
+    },
+    deps,
+  );
 }
 
 async function dispatchMutate(

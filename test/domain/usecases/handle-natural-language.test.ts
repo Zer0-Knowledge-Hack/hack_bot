@@ -1177,5 +1177,86 @@ describe("handleNaturalLanguage", () => {
       expect(result.text).toContain("1 observación archivada");
       expect(repos.feedbackRepo.rows[0]?.status).toBe("triaged");
     });
+
+    describe("archive_feedback by reference or in bulk", () => {
+      const A = "a1b2c3d4-0000-4000-8000-000000000001";
+      const B = "a1b2c3ff-0000-4000-8000-000000000002";
+      const C = "c0ffee00-0000-4000-8000-000000000003";
+
+      async function withNotes(slots: { noteIds?: string[]; repo?: string }, ids: string[] = [A, C]) {
+        const made = makeDeps({ intent: () => ({ intent: "archive_feedback", confidence: 0.9, slots }) });
+        const { teamId, membershipId } = seedMemberTeam(made.repos, { chatId: 10, userId: 20 });
+        const save = (id: string, repoHint: string | null = null) =>
+          made.repos.feedbackRepo.save(teamId, {
+            id,
+            teamId,
+            authorMembershipId: membershipId,
+            repoHint,
+            rawText: `text of ${id}`,
+            sourceType: "text",
+            status: "inbox",
+            createdAt: 1000,
+            updatedAt: 1000,
+          });
+        for (const id of ids) await save(id);
+        const say = (classifiedText: string, replyToMessageId: number | null = null) =>
+          handleNaturalLanguage(
+            { chatId: 10, threadId: null, callerTelegramUserId: 20, classifiedText, replyToMessageId },
+            made.deps,
+          );
+        const archived = () =>
+          made.repos.feedbackRepo.rows.filter((r) => r.status === "triaged").map((r) => r.id);
+        return { ...made, save, say, archived };
+      }
+
+      it("archives the note whose listed short id is given", async () => {
+        const bot = await withNotes({ noteIds: ["A1B2C3"] });
+        expect(await bot.say("archiva a1b2c3")).toEqual({ kind: "reply", text: "1 observación archivada." });
+        expect(bot.archived()).toEqual([A]);
+      });
+
+      it("archives nothing when an id is unknown, too short or matches several notes", async () => {
+        for (const ref of ["ffffff", "a1b", "a1b2c3"]) {
+          const bot = await withNotes({ noteIds: ["c0ffee", ref] }, [A, B, C]);
+          expect(await bot.say("archiva")).toEqual({
+            kind: "reply",
+            text: `No encontré una sola nota pendiente con el id ${ref}. No archivé nada.`,
+          });
+          expect(bot.archived()).toEqual([]);
+        }
+      });
+
+      it("asks before archiving all, then archives only the notes it asked about", async () => {
+        const bot = await withNotes({});
+        expect(await bot.say("archiva las notas")).toEqual({ kind: "done" });
+        expect(bot.archived()).toEqual([]);
+        const [confirmation] = bot.nlConfirmationRepo.rows;
+        expect(confirmation?.intent).toBe("archive_feedback");
+        expect(bot.chatPublisher.posted.map((p) => p.text)).toEqual([
+          "¿Confirmás archivar 2 observaciones pendientes?\nTambién podés responder sí o cancelar a este mensaje.",
+        ]);
+
+        await bot.save("dddddd00-0000-4000-8000-000000000004");
+        const result = await bot.say("sí", confirmation!.confirmMessageId);
+        expect(result).toEqual({ kind: "reply", text: "2 observaciones archivadas." });
+        expect(bot.archived()).toEqual([A, C]);
+      });
+
+      it("archives nothing when the bulk request is cancelled", async () => {
+        const bot = await withNotes({});
+        await bot.say("archiva las notas");
+        await bot.say("cancelar", bot.nlConfirmationRepo.rows[0]!.confirmMessageId);
+        expect(bot.archived()).toEqual([]);
+      });
+
+      it("says the inbox is empty instead of asking", async () => {
+        const bot = await withNotes({}, []);
+        expect(await bot.say("archiva las notas")).toEqual({
+          kind: "reply",
+          text: "No hay observaciones pendientes en el buzón.",
+        });
+        expect(bot.nlConfirmationRepo.rows).toEqual([]);
+      });
+    });
   });
 });

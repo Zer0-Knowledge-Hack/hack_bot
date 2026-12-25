@@ -1,7 +1,7 @@
 import {
   parseNlSlotsJson,
   type NlConfirmation,
-  type NlMutateIntentId,
+  type NlConfirmIntentId,
 } from "../../domain/nl/confirmation";
 import { asMembershipId, asTeamId } from "../../domain/ids";
 import type { NlConfirmationRepo } from "../../domain/ports";
@@ -29,7 +29,7 @@ function rowToConfirmation(row: ConfirmationRow): NlConfirmation {
     chatId: row.chat_id,
     threadId: row.thread_id,
     actorMembershipId: asMembershipId(row.actor_membership_id),
-    intent: row.intent as NlMutateIntentId,
+    intent: row.intent as NlConfirmIntentId,
     slots: parseNlSlotsJson(row.slots_json),
     confirmMessageId: row.confirm_message_id,
     expiresAt: row.expires_at,

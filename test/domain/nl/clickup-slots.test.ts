@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseNlSlotsJson } from "../../../src/domain/nl/confirmation";
+import { parseNlSlotsJson, serializeNlSlots } from "../../../src/domain/nl/confirmation";
 import { parseIntentResult } from "../../../src/domain/nl/intents";
 
 describe("create_task slots", () => {
@@ -15,5 +15,12 @@ describe("create_task slots", () => {
   it("survives persistence", () => {
     const slots = { taskTitle: "Fix", taskDescription: "Long", listId: "5", listName: "Backlog" };
     expect(parseNlSlotsJson(JSON.stringify(slots))).toEqual(slots);
+  });
+});
+
+describe("stored confirmation slots", () => {
+  it("keep the notes of a bulk archive", () => {
+    const slots = { noteIds: ["a1b2c3d4", "c0ffee00"], repo: "org/puls3" };
+    expect(parseNlSlotsJson(serializeNlSlots(slots))).toEqual(slots);
   });
 });

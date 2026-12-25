@@ -2,7 +2,7 @@ import type { MembershipId, TeamId } from "../ids";
 import {
   NL_CONFIRM_TTL_MS,
   type NlConfirmation,
-  type NlMutateIntentId,
+  type NlConfirmIntentId,
 } from "../nl/confirmation";
 import { confirmSummaryFor, type NlConfirmSummaries } from "../nl/confirm-summary";
 import { matchConfirmLexicon } from "../nl/lexicon";
@@ -196,7 +196,7 @@ export interface CreateNlConfirmationInput {
   chatId: number;
   threadId: number | null;
   actorMembershipId: MembershipId;
-  intent: NlMutateIntentId;
+  intent: NlConfirmIntentId;
   slots: NlSlots;
   confirmText: string;
 }
@@ -268,7 +268,7 @@ export interface CreateNlDisambiguationInput {
   chatId: number;
   threadId: number | null;
   actorMembershipId: MembershipId;
-  intent: NlMutateIntentId;
+  intent: NlConfirmIntentId;
   // Ordered slugs shown as buttons (labels parallel).
   pickSlugs: string[];
   labels: string[];

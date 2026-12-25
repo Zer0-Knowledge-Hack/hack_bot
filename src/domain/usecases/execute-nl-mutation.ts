@@ -1,4 +1,4 @@
-import type { NlMutateIntentId } from "../nl/confirmation";
+import type { NlConfirmIntentId } from "../nl/confirmation";
 import type { NlSlots } from "../nl/intents";
 import { asMembershipId } from "../ids";
 import {
@@ -19,6 +19,7 @@ import type {
   ChatAdminChecker,
   ChatPublisher,
   Clock,
+  FeedbackRepo,
   ForumTopicManager,
   GithubOrgClaimRepo,
   HackathonAnalysisRepo,
@@ -45,11 +46,12 @@ import { requestHackathonAnalysis } from "./request-hackathon-analysis";
 import { participateInHackathon } from "./participate-in-hackathon";
 import { parseRepoReference } from "../github";
 import { assertSafeUrl } from "../hackathon/url";
-import { analysisCopy, taskCreatedReply } from "../copy";
+import { analysisCopy, feedbackCopy, taskCreatedReply } from "../copy";
+import { archiveFeedback } from "./archive-feedback";
 import type { ProfileFieldName } from "../entities";
 
 export interface ExecuteNlMutationInput {
-  intent: NlMutateIntentId;
+  intent: NlConfirmIntentId;
   slots: NlSlots;
   teamId: import("../ids").TeamId;
   actorMembershipId: import("../ids").MembershipId;
@@ -78,6 +80,7 @@ export interface ExecuteNlMutationDeps {
   idGen: IdGen;
   logger: Logger;
   taskTracker?: TaskTracker;
+  feedbackRepo?: FeedbackRepo;
 }
 
 export interface ExecuteNlMutationResult {
@@ -276,6 +279,14 @@ export async function executeNlMutation(
         ...(taskDescription === undefined ? {} : { description: taskDescription }),
       });
       return { replyText: taskCreatedReply(task.name, task.url) };
+    }
+    case "archive_feedback": {
+      if (!deps.feedbackRepo) throw new NotFoundError("Feedback inbox not configured");
+      const { updatedCount } = await archiveFeedback(
+        { teamId: input.teamId, noteIds: input.slots.noteIds ?? [] },
+        { feedbackRepo: deps.feedbackRepo, logger: deps.logger },
+      );
+      return { replyText: feedbackCopy.archived(updatedCount) };
     }
     default: {
       const _exhaustive: never = input.intent;
