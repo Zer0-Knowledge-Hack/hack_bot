@@ -32,7 +32,7 @@ import { createD1TrackerWebhookRepo } from "./adapters/d1/clickup-webhook-repo";
 import type { AnnounceTrackerEventDeps } from "./domain/usecases/announce-tracker-event";
 import { createClickUpTaskTracker } from "./adapters/clickup/mcp-task-tracker";
 import { createClickUpOAuth } from "./adapters/clickup/oauth";
-import { createD1ClickUpConnectionRepo } from "./adapters/d1/clickup-connection-repo";
+import { createD1ClickUpConnectionRepo, createD1TrackerIdentityRepo } from "./adapters/d1/clickup-connection-repo";
 import { createTelegramAlertSender } from "./adapters/telegram/alert-sender";
 import { createBot } from "./adapters/telegram/bot";
 import { createTelegramChatPublisher } from "./adapters/telegram/chat-publisher";
@@ -138,14 +138,22 @@ export function buildClickUp(env: Env) {
 }
 
 // Like the GitHub route: a bare `Api`, no `Bot`.
-export function buildClickUpNotifier(env: Env, clickUp: NonNullable<ReturnType<typeof buildClickUp>>): AnnounceTrackerEventDeps {
+export function buildClickUpNotifier(
+  env: Env,
+  clickUp: NonNullable<ReturnType<typeof buildClickUp>>,
+  keepAlive: AnnounceTrackerEventDeps["keepAlive"],
+): AnnounceTrackerEventDeps {
   return {
     tracker: clickUp.webhooks.api,
     trackerWebhookRepo: clickUp.webhooks.repo,
     trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
+    trackerIdentityRepo: createD1TrackerIdentityRepo(env.DB),
     teamRepo: createD1TeamRepo(env.DB, idGen, clock),
     alertSender: createTelegramAlertSender(new Api(env.BOT_TOKEN)),
     clock,
+    logger: createSafeLogger(),
+    sleep,
+    keepAlive,
   };
 }
 

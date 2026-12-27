@@ -1,5 +1,6 @@
 // Storage of the ClickUp logins. It only sees ciphertext.
 
+import type { TrackerIdentityRepo } from "../../domain/ports";
 import { fromBlob, toBlob } from "./blob";
 
 export interface ClickUpConnection {
@@ -98,3 +99,35 @@ export function createD1ClickUpConnectionRepo(db: D1Database) {
 }
 
 export type ClickUpConnectionRepo = ReturnType<typeof createD1ClickUpConnectionRepo>;
+
+export function createD1TrackerIdentityRepo(db: D1Database): TrackerIdentityRepo {
+  return {
+    async listConnected(teamId, failedSince) {
+      const { results } = await db
+        .prepare(
+          `SELECT c.telegram_user_id, c.clickup_user_id FROM memberships ms
+           JOIN members m ON m.id = ms.member_id
+           JOIN clickup_connections c ON c.telegram_user_id = m.telegram_user_id
+           WHERE ms.team_id = ?
+             AND (c.clickup_user_id IS NOT NULL OR COALESCE(c.clickup_lookup_failed_at, 0) <= ?)`,
+        )
+        .bind(teamId, failedSince)
+        .all<{ telegram_user_id: number; clickup_user_id: number | null }>();
+      return results.map((row) => ({ telegramUserId: row.telegram_user_id, trackerUserId: row.clickup_user_id }));
+    },
+
+    async markLookupFailed(telegramUserId, now) {
+      await db
+        .prepare("UPDATE clickup_connections SET clickup_lookup_failed_at = ? WHERE telegram_user_id = ?")
+        .bind(now, telegramUserId)
+        .run();
+    },
+
+    async saveTrackerUserId(telegramUserId, trackerUserId) {
+      await db
+        .prepare("UPDATE clickup_connections SET clickup_user_id = ? WHERE telegram_user_id = ?")
+        .bind(trackerUserId, telegramUserId)
+        .run();
+    },
+  };
+}

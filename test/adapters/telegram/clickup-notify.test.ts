@@ -30,6 +30,7 @@ describe("/clickup_notify", () => {
     });
     // The group is warned that it will see task names.
     expect(bot.replies[0]?.text).toBe(clickupCopy.notifyOn("Backlog"));
+    expect(bot.replies[0]?.text).toContain("extractos de los comentarios");
   });
 
   it("replaces the previous webhook when run again", async () => {

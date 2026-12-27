@@ -131,7 +131,7 @@ describe("ClickUp MCP task tracker", () => {
       listId: "5",
     });
     expect(server.calls.map(({ tool, args }) => [tool, args])).toEqual([
-      ["create_webhook", { ...hook, events: ["taskCreated", "taskAssigneeUpdated", "taskStatusUpdated"] }],
+      ["create_webhook", { ...hook, events: ["taskCreated", "taskAssigneeUpdated", "taskStatusUpdated", "taskCommentPosted"] }],
       ["delete_webhook", { workspaceId: "9", webhookId: "wh" }],
       ["get_task", { taskId: "t1" }],
     ]);
