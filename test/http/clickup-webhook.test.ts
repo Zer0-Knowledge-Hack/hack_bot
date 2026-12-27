@@ -417,3 +417,41 @@ describe("POST /clickup/webhook for a followed selection", () => {
     expect(posts).toEqual([]);
   });
 });
+
+describe("POST /clickup/webhook while ClickUp fails", () => {
+  const failTeam = asTeamId("team-fail-hook");
+
+  beforeAll(async () => {
+    await env.DB.prepare("INSERT INTO teams (id, telegram_chat_id, created_at) VALUES ('team-fail-hook', -904, 0)").run();
+    await webhooks().save(
+      { teamId: failTeam, webhookId: "wh-fail", workspaceId: "9", listId: "", threadId: 5, adminTelegramUserId: ADMIN },
+      SECRET,
+      0,
+    );
+    for (const [kind, id] of [["list", "70"], ["event", "created"]] as const) {
+      await createD1TrackerSelectionRepo(env.DB).set(failTeam, "9", { kind, id }, true);
+    }
+  });
+
+  const created = (id: string) => ({ ...event("taskCreated", item(id, "task_creation", null)), webhook_id: "wh-fail" });
+
+  it("asks for a redelivery after a passing failure, and announces it then", async () => {
+    for (const error of ["ClickUp 429: slow down", "ClickUp 503: unavailable"]) {
+      const { posts } = stubServices(() => ({ error }));
+      expect((await deliver(created("x-retry"))).status).toBe(503);
+      expect(posts).toEqual([]);
+    }
+    const { posts } = stubServices(() => ({ result: { name: "Ship", url: LINK, listId: "70" } }));
+    expect((await deliver(created("x-retry"))).status).toBe(200);
+    expect(posts).toHaveLength(1);
+  });
+
+  it("drops, and logs, what will not be readable later either", async () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    stubServices(() => ({ error: "ClickUp 404: task not found" }));
+    expect((await deliver(created("x-gone"))).status).toBe(200);
+    const lines = spy.mock.calls.map(([line]) => String(line)).join("\n");
+    spy.mockRestore();
+    expect(lines).toContain("clickup-404");
+  });
+});

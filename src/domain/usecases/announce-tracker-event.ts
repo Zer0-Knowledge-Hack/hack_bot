@@ -44,6 +44,8 @@ const LOOKUP_RETRY_MS = 60 * 60 * 1000;
 export type AnnounceTrackerEventResult =
   | { kind: "handled"; announced: number }
   | { kind: "ignored"; reason: "other-list" | "not-followed" | "unreadable" }
+  // ClickUp could not answer for now: the event should be delivered again.
+  | { kind: "retry" }
   | { kind: "send-failed"; failureClass: AlertSendFailureClass };
 
 function isExpected(err: unknown): boolean {
@@ -52,6 +54,13 @@ function isExpected(err: unknown): boolean {
     err instanceof TrackerRateLimitedError ||
     err instanceof TrackerUnavailableError
   );
+}
+
+// A failure that a later delivery may not meet, unlike a lost login or a task
+// that cannot be found.
+function isPassing(err: unknown): boolean {
+  if (err instanceof TrackerRateLimitedError) return true;
+  return err instanceof TrackerUnavailableError && /^(no-answer|(mcp|clickup)-(429|5\d\d))$/.test(err.reason ?? "");
 }
 
 // The Telegram user of each person to mention. A tracker user id not known yet
@@ -106,6 +115,7 @@ interface Readable {
 }
 
 type Ignored = Extract<AnnounceTrackerEventResult, { kind: "ignored" }>;
+type Skipped = Ignored | { kind: "retry" };
 
 const ignored = (reason: Ignored["reason"]): Ignored => ({ kind: "ignored", reason });
 
@@ -164,7 +174,7 @@ async function readFromSelection(
   webhook: TrackerWebhook,
   event: TrackerEvent,
   deps: AnnounceTrackerEventDeps,
-): Promise<Readable | Ignored> {
+): Promise<Readable | Skipped> {
   const entries = await deps.trackerSelectionRepo.get(webhook.teamId, webhook.workspaceId);
   const changes = event.changes.filter((c) => entries.some((e) => e.kind === "event" && e.id === c.kind));
   if (changes.length === 0 || !entries.some((e) => e.kind === "folder" || e.kind === "list")) {
@@ -177,7 +187,14 @@ async function readFromSelection(
     return { changes, task: { name: read.name, location: where, url: read.url } };
   } catch (err) {
     if (!isExpected(err)) throw err;
-    return ignored("unreadable");
+    deps.logger.log({
+      event: "clickup-read-task",
+      outcome: "error",
+      errorCode: (err as Error).name,
+      ...(err instanceof TrackerUnavailableError && err.reason ? { reason: err.reason } : {}),
+      teamId: webhook.teamId,
+    });
+    return isPassing(err) ? { kind: "retry" } : ignored("unreadable");
   }
 }
 
