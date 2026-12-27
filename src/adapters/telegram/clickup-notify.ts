@@ -115,7 +115,7 @@ function folderScreen(folder: TrackerFolder, spaceId: string, entries: FollowedE
   if (page < pages - 1) keyboard.text(clickupCopy.nextPage, `cu:o:${at}:${page + 1}`);
   if (pages > 1) keyboard.row();
   keyboard.text(clickupCopy.backButton, "cu:r:0");
-  return { text: clickupCopy.folderMenu(folder.name), keyboard };
+  return { text: clickupCopy.folderMenu(plain(folder.name)), keyboard };
 }
 
 function eventScreen(entries: FollowedEntry[]): Screen {
@@ -320,6 +320,12 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
         show(rootScreen(await loadTree(tracker, userId, workspaceId), await entries(), page));
       const findFolder = async (spaceId: string, folderId: string) =>
         (await tracker.listFolders(userId, spaceId)).find((folder) => folder.id === folderId);
+      // Following a list on its own also forgets that it was once left out of a
+      // folder, which it may since have been moved out of.
+      const setList = async (list: { id: string; name: string }, folderName: string | null, on: boolean) => {
+        await set({ kind: "list", id: list.id, name: list.name, folderName }, on);
+        if (on) await set({ kind: "excluded", id: list.id }, false);
+      };
       // Following or dropping a whole folder forgets the choices inside it.
       const setFolder = async (folder: TrackerFolder, spaceId: string, on: boolean) => {
         await set({ kind: "folder", id: folder.id, name: folder.name, parentId: spaceId }, on);
@@ -353,7 +359,7 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
         const [listId, on, page] = args;
         const tree = await loadTree(tracker, userId, workspaceId);
         const list = tree.lists.find((l) => l.id === listId);
-        if (list) await set({ kind: "list", id: list.id, name: list.name }, on === "1");
+        if (list) await setList(list, null, on === "1");
         return show(rootScreen(tree, await entries(), Number(page)));
       }
       if (action === "F") {
@@ -379,7 +385,7 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
         if (list && has(await entries(), "folder", folder.id)) {
           await set({ kind: "excluded", id: list.id, name: list.name, parentId: folder.id }, on !== "1");
         } else if (list) {
-          await set({ kind: "list", id: list.id, name: list.name, folderName: folder.name }, on === "1");
+          await setList(list, folder.name, on === "1");
         }
         return show(folderScreen(folder, spaceId, await entries(), Number(page)));
       }

@@ -78,6 +78,27 @@ describe("/clickup_notify", () => {
     expect(await selected(bot)).toEqual(["event:commented"]);
   });
 
+  it("follows a list again after it was left out of a folder and then moved", async () => {
+    let folders = FOLDERS;
+    let lists = LISTS;
+    const bot = await open(trackerWith({ listFolders: async () => folders, listTaskLists: async () => lists }));
+    await bot.tap("Web");
+    await bot.tap("›");
+    await bot.tap("Old");
+    folders = [{ id: "30", name: "Web", lists: [{ id: "31", name: "Sprint" }] }];
+    lists = [{ id: "32", name: "Old", space: "Product", folder: null }];
+    await bot.tap("Volver");
+    await bot.tap("Old");
+    expect(await selected(bot)).toEqual(["folder:30", "list:32"]);
+  });
+
+  it("keeps a folder name from mentioning people or sending commands", async () => {
+    const folders = [{ id: "30", name: "@all /setup", lists: [] }];
+    const bot = await open(trackerWith({ listFolders: async () => folders }));
+    await bot.tap("›");
+    expect(bot.menu.text).toContain("@\u200ball /\u200bsetup");
+  });
+
   it("pages through more folders and lists than one message holds", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ id: String(100 + i), name: `L${i}`, space: "P", folder: null }));
     const bot = await open(trackerWith({ listFolders: async () => [], listTaskLists: async () => many }));
