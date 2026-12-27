@@ -363,7 +363,7 @@ describe("POST /clickup/webhook for a followed selection", () => {
       entry("excluded", "32", "Old", "30"),
       entry("event", "created", "created"),
     ]) {
-      await selection().toggle(followTeam, "9", followed);
+      await selection().set(followTeam, "9", followed, true);
     }
   });
 

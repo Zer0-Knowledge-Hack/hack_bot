@@ -538,8 +538,8 @@ export interface FollowedEntry {
 
 export interface TrackerSelectionRepo {
   get(teamId: TeamId, workspaceId: string): Promise<FollowedEntry[]>;
-  // Adds the entry, or removes it when it is there.
-  toggle(teamId: TeamId, workspaceId: string, entry: FollowedEntry): Promise<void>;
+  // Adds or removes the entry. Setting it twice changes nothing.
+  set(teamId: TeamId, workspaceId: string, entry: Pick<FollowedEntry, "kind" | "id"> & Partial<FollowedEntry>, on: boolean): Promise<void>;
 }
 
 // Task events pushed by the tracker (issue #65). Same identity rule as
@@ -547,7 +547,8 @@ export interface TrackerSelectionRepo {
 export interface TrackerWebhooks {
   createWebhook(
     telegramUserId: number,
-    webhook: { workspaceId: string; listId: string; endpoint: string },
+    // Covers the whole workspace.
+    webhook: { workspaceId: string; endpoint: string },
   ): Promise<{ id: string; secret: string }>;
   deleteWebhook(telegramUserId: number, webhook: { workspaceId: string; webhookId: string }): Promise<void>;
   getTask(telegramUserId: number, taskId: string): Promise<{ name: string; url: string; listId: string }>;

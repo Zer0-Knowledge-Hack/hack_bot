@@ -224,6 +224,7 @@ export function buildBot(env: Env) {
     taskTracker: clickUp?.tracker,
     trackerAccounts: clickUp?.accounts,
     trackerWebhooks: clickUp?.webhooks,
+    trackerSelectionRepo: createD1TrackerSelectionRepo(env.DB),
     trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
     feedbackRepo,
     speechToText,

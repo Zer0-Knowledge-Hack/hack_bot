@@ -12,14 +12,17 @@ beforeAll(async () => {
 });
 
 describe("tracker selection", () => {
-  it("starts empty, and toggling adds an entry and then removes it, per workspace", async () => {
+  it("starts empty, and sets and clears entries per workspace, idempotently", async () => {
     const repo = createD1TrackerSelectionRepo(env.DB);
     expect(await repo.get(team, "9")).toEqual([]);
-    await repo.toggle(team, "9", folder);
-    await repo.toggle(team, "9", event);
+    await repo.set(team, "9", folder, true);
+    await repo.set(team, "9", folder, true);
+    await repo.set(team, "9", event, true);
+    expect(await repo.get(team, "9")).toHaveLength(2);
     expect(await repo.get(team, "9")).toEqual(expect.arrayContaining([folder, event]));
     expect(await repo.get(team, "10")).toEqual([]);
-    await repo.toggle(team, "9", folder);
+    await repo.set(team, "9", folder, false);
+    await repo.set(team, "9", folder, false);
     expect(await repo.get(team, "9")).toEqual([event]);
   });
 });

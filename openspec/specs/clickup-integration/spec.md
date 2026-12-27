@@ -79,11 +79,15 @@ The system MUST handle the authorization link and the confirmation code in priva
 
 ### Requirement: Turn task notifications on and off
 
-Only a team admin MUST be able to run `/clickup_notify` and `/clickup_notify_off`, inside a forum topic. Notifications cover the team's default list only. The webhook secret MUST be stored encrypted and MUST NOT be logged. Turning them on MUST warn that the group sees task names read with that admin's connection.
+Only a team admin MUST be able to run `/clickup_notify` and `/clickup_notify_off`, or use the menu's buttons, inside a forum topic. The menu selects folders, lists and event types; nothing is selected at first. A selected folder covers its lists, later ones included, except those left out. Turning notifications on creates one Workspace webhook, and later changes to the selection MUST NOT require a new one. The webhook secret MUST be stored encrypted and MUST NOT be logged. The confirmation MUST list the selection and warn that the group sees names read with that admin's connection.
 
 #### Scenario: Turn on
-- **WHEN** an admin runs `/clickup_notify` in a topic and the team has a default list
-- **THEN** a webhook for that list is created and bound to the topic, replacing any previous one
+- **WHEN** an admin presses the done button with a list or folder and an event type selected
+- **THEN** a Workspace webhook is bound to the topic, and an older single-list webhook is removed once it exists
+
+#### Scenario: Older setup
+- **WHEN** a webhook for one list exists and no selection has been saved with the done button
+- **THEN** that list keeps being announced
 
 #### Scenario: Webhook refused
 - **WHEN** the ClickUp MCP server refuses the webhook
@@ -95,7 +99,7 @@ Only a team admin MUST be able to run `/clickup_notify` and `/clickup_notify_off
 
 ### Requirement: Announce important task events
 
-The system MUST refuse an event whose `X-Signature` is missing or wrong, and MUST announce only: task created, assignee added, status changed to one containing "review" or "revisión", and status of type `done` or `closed` unless its name contains "cancel", with the author's name, the task name and link. Only tasks of the configured list are read and announced.
+The system MUST refuse an event whose `X-Signature` is missing or wrong, and MUST announce only: task created, assignee added, comment posted, status changed to one containing "review" or "revisión", and status of type `done` or `closed` unless its name contains "cancel". Each notice carries, one item per line, the task name, folder and list, author, recipients and link, and MUST NOT carry comment text. Only selected event types of followed lists are announced; anything else MUST be dropped without posting or storing its content.
 
 #### Scenario: Redelivery
 - **WHEN** the same change is delivered again within 30 days

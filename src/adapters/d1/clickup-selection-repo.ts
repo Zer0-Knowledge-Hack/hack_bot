@@ -27,19 +27,19 @@ export function createD1TrackerSelectionRepo(db: D1Database): TrackerSelectionRe
       }));
     },
 
-    async toggle(teamId, workspaceId, entry) {
-      const removed = await db
-        .prepare("DELETE FROM clickup_follows WHERE team_id = ? AND workspace_id = ? AND kind = ? AND target_id = ?")
-        .bind(teamId, workspaceId, entry.kind, entry.id)
-        .run();
-      if (removed.meta.changes > 0) return;
-      await db
-        .prepare(
-          `INSERT OR IGNORE INTO clickup_follows (team_id, workspace_id, kind, target_id, name, parent_id, folder_name)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(teamId, workspaceId, entry.kind, entry.id, entry.name, entry.parentId, entry.folderName)
-        .run();
+    async set(teamId, workspaceId, entry, on) {
+      const key = [teamId, workspaceId, entry.kind, entry.id];
+      const statement = on
+        ? db
+            .prepare(
+              `INSERT OR REPLACE INTO clickup_follows (team_id, workspace_id, kind, target_id, name, parent_id, folder_name)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(...key, entry.name ?? entry.id, entry.parentId ?? null, entry.folderName ?? null)
+        : db
+            .prepare("DELETE FROM clickup_follows WHERE team_id = ? AND workspace_id = ? AND kind = ? AND target_id = ?")
+            .bind(...key);
+      await statement.run();
     },
   };
 }

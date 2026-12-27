@@ -1,0 +1,416 @@
+// What a team admin follows in ClickUp (issue #83): a button menu in a forum
+// topic over folders, lists and event types, backed by one Workspace webhook.
+// Each button carries the state it sets, so a redelivered tap changes nothing.
+
+import { InlineKeyboard, type Bot, type Context } from "grammy";
+import { plain, TRACKER_EVENT_KINDS, type TrackerEventKind } from "../../domain/clickup";
+import { TrackerUnavailableError, TrackerWebhookRefusedError, TrackerWriteUncertainError } from "../../domain/errors";
+import type { TeamId } from "../../domain/ids";
+import type {
+  FollowedEntry,
+  TaskTracker,
+  TrackerFolder,
+  TrackerList,
+  TrackerSelectionRepo,
+  TrackerSettingsRepo,
+  TrackerWebhook,
+  TrackerWebhooks,
+} from "../../domain/ports";
+import { joinLinesWithinLimit } from "../../domain/text-limit";
+import { resolveTeamWorkspace } from "../../domain/usecases/list-my-tasks";
+import type { ClickUpCommandDeps } from "./clickup-commands";
+import { formatMyTasks } from "./clickup-format";
+import type { DomainErrorReplies } from "./command-outcome";
+import { clickupCopy } from "./copy";
+
+const PAGE_SIZE = 8;
+const LABEL_MAX = 48;
+// Leaves room for the rest of the confirmation within one message.
+const TARGETS_MAX = 3000;
+
+export interface ClickUpNotifyGate {
+  teamAction(
+    ctx: Context,
+    event: string,
+    action: (context: { tracker: TaskTracker; settings: TrackerSettingsRepo; teamId: TeamId; userId: number }) => Promise<void>,
+  ): Promise<void>;
+  isAdmin(teamId: TeamId, userId: number): Promise<boolean>;
+  errorReplies: DomainErrorReplies;
+  failureReason(err: unknown): { reason?: string };
+}
+
+interface FolderItem extends TrackerFolder {
+  spaceId: string;
+  label: string;
+}
+
+interface Tree {
+  folders: FolderItem[];
+  // The lists outside any folder.
+  lists: TrackerList[];
+}
+
+interface Screen {
+  text: string;
+  keyboard: InlineKeyboard;
+}
+
+const label = (checked: boolean, icon: string, name: string) =>
+  `${checked ? "✅" : "⬜"} ${icon} ${Array.from(name).slice(0, LABEL_MAX).join("")}`;
+
+async function loadTree(tracker: TaskTracker, userId: number, workspaceId: string): Promise<Tree> {
+  const spaces = await tracker.listSpaces(userId, workspaceId);
+  const folders: FolderItem[] = [];
+  // One space at a time, to spare the tracker's rate limit.
+  for (const space of spaces) {
+    for (const folder of await tracker.listFolders(userId, space.id)) {
+      const name = spaces.length > 1 ? `${space.name} / ${folder.name}` : folder.name;
+      folders.push({ ...folder, spaceId: space.id, label: name });
+    }
+  }
+  const lists = (await tracker.listTaskLists(userId, workspaceId)).filter((list) => list.folder === null);
+  return { folders, lists };
+}
+
+const has = (entries: FollowedEntry[], kind: FollowedEntry["kind"], id: string) =>
+  entries.some((entry) => entry.kind === kind && entry.id === id);
+
+function rootScreen(tree: Tree, entries: FollowedEntry[], wanted: number): Screen {
+  const items = [...tree.folders, ...tree.lists];
+  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const page = Math.min(Math.max(wanted, 0), pages - 1);
+  const keyboard = new InlineKeyboard();
+  for (const item of items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)) {
+    if ("lists" in item) {
+      const on = has(entries, "folder", item.id);
+      keyboard
+        .text(label(on, "📂", item.label), `cu:F:${item.spaceId}:${item.id}:${on ? 0 : 1}:${page}`)
+        .text("›", `cu:o:${item.spaceId}:${item.id}`)
+        .row();
+    } else {
+      const on = has(entries, "list", item.id);
+      keyboard.text(label(on, "📄", item.name), `cu:L:${item.id}:${on ? 0 : 1}:${page}`).row();
+    }
+  }
+  if (page > 0) keyboard.text(clickupCopy.previousPage, `cu:r:${page - 1}`);
+  if (page < pages - 1) keyboard.text(clickupCopy.nextPage, `cu:r:${page + 1}`);
+  if (pages > 1) keyboard.row();
+  keyboard.text(clickupCopy.eventsButton, "cu:e").row().text(clickupCopy.doneButton, "cu:ok");
+  return { text: clickupCopy.menu(page + 1, pages), keyboard };
+}
+
+function folderScreen(folder: TrackerFolder, spaceId: string, entries: FollowedEntry[], wanted: number): Screen {
+  const pages = Math.max(1, Math.ceil(folder.lists.length / PAGE_SIZE));
+  const page = Math.min(Math.max(wanted, 0), pages - 1);
+  const whole = has(entries, "folder", folder.id);
+  const at = `${spaceId}:${folder.id}`;
+  const keyboard = new InlineKeyboard()
+    .text(label(whole, "📂", clickupCopy.wholeFolder), `cu:W:${at}:${whole ? 0 : 1}:${page}`)
+    .row();
+  for (const list of folder.lists.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)) {
+    const on = whole ? !has(entries, "excluded", list.id) : has(entries, "list", list.id);
+    keyboard.text(label(on, "📄", list.name), `cu:l:${at}:${list.id}:${on ? 0 : 1}:${page}`).row();
+  }
+  if (page > 0) keyboard.text(clickupCopy.previousPage, `cu:o:${at}:${page - 1}`);
+  if (page < pages - 1) keyboard.text(clickupCopy.nextPage, `cu:o:${at}:${page + 1}`);
+  if (pages > 1) keyboard.row();
+  keyboard.text(clickupCopy.backButton, "cu:r:0");
+  return { text: clickupCopy.folderMenu(folder.name), keyboard };
+}
+
+function eventScreen(entries: FollowedEntry[]): Screen {
+  const keyboard = new InlineKeyboard();
+  for (const kind of TRACKER_EVENT_KINDS) {
+    const on = has(entries, "event", kind);
+    keyboard.text(`${on ? "✅" : "⬜"} ${clickupCopy.eventLabels[kind]}`, `cu:E:${kind}:${on ? 0 : 1}`).row();
+  }
+  keyboard.text(clickupCopy.backButton, "cu:r:0");
+  return { text: clickupCopy.eventsMenu, keyboard };
+}
+
+function confirmation(entries: FollowedEntry[]): string {
+  const targets = entries.flatMap((entry) => {
+    if (entry.kind === "list") {
+      return `• 📄 ${plain(entry.folderName === null ? entry.name : `${entry.folderName} / ${entry.name}`)}`;
+    }
+    if (entry.kind !== "folder") return [];
+    const left = entries.filter((e) => e.kind === "excluded" && e.parentId === entry.id).map((e) => plain(e.name));
+    return `• 📂 ${plain(entry.name)} (${clickupCopy.folderCoverage(left.join(", "))})`;
+  });
+  const events = TRACKER_EVENT_KINDS.filter((kind) => has(entries, "event", kind)).map(
+    (kind) => `• ${clickupCopy.eventLabels[kind]}`,
+  );
+  return clickupCopy.notifyOn(joinLinesWithinLimit(targets, TARGETS_MAX), events.join("\n"));
+}
+
+// An older setup follows one list with every event: the menu starts from that.
+async function seedFromOlderSetup(
+  webhook: TrackerWebhook,
+  tree: Tree,
+  selection: TrackerSelectionRepo,
+): Promise<void> {
+  const { teamId, workspaceId, listId } = webhook;
+  if ((await selection.get(teamId, workspaceId)).length > 0) return;
+  const loose = tree.lists.find((list) => list.id === listId);
+  const folder = tree.folders.find((f) => f.lists.some((list) => list.id === listId));
+  const name = loose?.name ?? folder?.lists.find((list) => list.id === listId)?.name;
+  if (name === undefined) return;
+  await selection.set(teamId, workspaceId, { kind: "list", id: listId, name, folderName: folder?.name ?? null }, true);
+  for (const kind of TRACKER_EVENT_KINDS) {
+    await selection.set(teamId, workspaceId, { kind: "event", id: kind, name: kind }, true);
+  }
+}
+
+export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: ClickUpNotifyGate): void {
+  // False when ClickUp did not confirm: only the person who created a webhook
+  // can delete it, and the bot never acts with someone else's login for this.
+  async function deleteRemote(api: TrackerWebhooks, userId: number, webhook: TrackerWebhook): Promise<boolean> {
+    try {
+      await api.deleteWebhook(userId, { workspaceId: webhook.workspaceId, webhookId: webhook.webhookId });
+      return true;
+    } catch (err) {
+      const errorCode = err instanceof Error ? err.name : "UnknownError";
+      if (!(errorCode in gate.errorReplies)) throw err;
+      deps.logger.log({
+        event: "clickup-delete-webhook",
+        outcome: "error",
+        errorCode,
+        ...gate.failureReason(err),
+        teamId: webhook.teamId,
+      });
+      return false;
+    }
+  }
+
+  // Keeps the Workspace webhook in place, creating it the first time. False
+  // when ClickUp did not create it; whatever was there before stays.
+  async function ensureWebhook(
+    ctx: Context,
+    context: { teamId: TeamId; userId: number; workspaceId: string; threadId: number },
+  ): Promise<boolean> {
+    const webhooks = deps.trackerWebhooks!;
+    const { teamId, userId, workspaceId, threadId } = context;
+    const previous = await webhooks.repo.findByTeam(teamId);
+    const current = previous && previous.listId === "" && previous.workspaceId === workspaceId ? previous : null;
+    const kept = current && (await webhooks.repo.readSecret(current));
+    if (current && kept) {
+      await webhooks.repo.save({ ...current, threadId, adminTelegramUserId: userId }, kept, deps.clock.now());
+      return true;
+    }
+    let created: { id: string; secret: string };
+    try {
+      created = await webhooks.api.createWebhook(userId, { workspaceId, endpoint: webhooks.endpoint });
+    } catch (err) {
+      if (err instanceof TrackerWebhookRefusedError) {
+        deps.logger.log({ event: "clickup-create-webhook", outcome: "refused", errorCode: err.name, reason: err.reason, teamId });
+        await ctx.reply(err.reason === "role" ? clickupCopy.notifyRoleRequired : clickupCopy.notifyEndpointRefused);
+        return false;
+      }
+      if (!(err instanceof TrackerUnavailableError || err instanceof TrackerWriteUncertainError)) throw err;
+      deps.logger.log({
+        event: "clickup-create-webhook",
+        outcome: "error",
+        errorCode: err.name,
+        ...gate.failureReason(err),
+        teamId,
+      });
+      await ctx.reply(clickupCopy.notifyFailed);
+      return false;
+    }
+    if (previous) {
+      await deleteRemote(webhooks.api, userId, previous);
+      await webhooks.repo.remove(teamId);
+    }
+    await webhooks.repo.save(
+      { teamId, webhookId: created.id, workspaceId, listId: "", threadId, adminTelegramUserId: userId },
+      created.secret,
+      deps.clock.now(),
+    );
+    return true;
+  }
+
+  // Common gate of the command and its buttons: an admin, in a topic, with
+  // everything configured and a workspace to read.
+  async function menuAction(
+    ctx: Context,
+    event: string,
+    refuse: (text: string) => Promise<unknown>,
+    action: (context: {
+      tracker: TaskTracker;
+      selection: TrackerSelectionRepo;
+      teamId: TeamId;
+      userId: number;
+      workspaceId: string;
+      threadId: number;
+    }) => Promise<void>,
+  ): Promise<void> {
+    await gate.teamAction(ctx, event, async ({ tracker, settings, teamId, userId }) => {
+      const selection = deps.trackerSelectionRepo;
+      if (!deps.trackerWebhooks || !selection) {
+        await refuse(clickupCopy.notConfigured);
+        return;
+      }
+      if (!(await gate.isAdmin(teamId, userId))) {
+        await refuse(clickupCopy.adminOnly);
+        return;
+      }
+      const message = ctx.msg;
+      const threadId = message?.is_topic_message ? message.message_thread_id : undefined;
+      if (threadId === undefined) {
+        await refuse(clickupCopy.notifyTopic);
+        return;
+      }
+      const workspace = await resolveTeamWorkspace(
+        { teamId, telegramUserId: userId },
+        { taskTracker: tracker, trackerSettingsRepo: settings },
+      );
+      if (workspace.kind !== "ok") {
+        await ctx.reply(formatMyTasks(workspace));
+        return;
+      }
+      await action({ tracker, selection, teamId, userId, workspaceId: workspace.workspaceId, threadId });
+    });
+  }
+
+  bot.command("clickup_notify", (ctx) =>
+    menuAction(
+      ctx,
+      "clickup-notify",
+      (text) => ctx.reply(text),
+      async ({ tracker, selection, teamId, userId, workspaceId }) => {
+        const tree = await loadTree(tracker, userId, workspaceId);
+        const webhook = await deps.trackerWebhooks!.repo.findByTeam(teamId);
+        if (webhook?.listId && webhook.workspaceId === workspaceId) {
+          await seedFromOlderSetup(webhook, tree, selection);
+        }
+        const screen = rootScreen(tree, await selection.get(teamId, workspaceId), 0);
+        await ctx.reply(screen.text, { reply_markup: screen.keyboard });
+      },
+    ),
+  );
+
+  bot.callbackQuery(/^cu:/, async (ctx) => {
+    let answered = false;
+    // Best effort: a redelivered or expired tap cannot be answered.
+    const answer = async (text?: string) => {
+      if (answered) return;
+      answered = true;
+      try {
+        await ctx.answerCallbackQuery(text ? { text, show_alert: true } : {});
+      } catch {
+        deps.logger.log({ event: "clickup-menu", outcome: "error", reason: "answer-failed" });
+      }
+    };
+    const show = async (screen: Screen) => {
+      try {
+        await ctx.editMessageText(screen.text, { reply_markup: screen.keyboard });
+      } catch {
+        // Telegram refuses an edit that changes nothing.
+        deps.logger.log({ event: "clickup-menu", outcome: "error", reason: "edit-failed" });
+      }
+    };
+
+    await menuAction(ctx, "clickup-menu", answer, async (context) => {
+      const { tracker, selection, teamId, userId, workspaceId } = context;
+      const set = (entry: Parameters<TrackerSelectionRepo["set"]>[2], on: boolean) =>
+        selection.set(teamId, workspaceId, entry, on);
+      const entries = () => selection.get(teamId, workspaceId);
+      const [, action = "", ...args] = ctx.callbackQuery.data.split(":");
+      const root = async (page: number) =>
+        show(rootScreen(await loadTree(tracker, userId, workspaceId), await entries(), page));
+      const findFolder = async (spaceId: string, folderId: string) =>
+        (await tracker.listFolders(userId, spaceId)).find((folder) => folder.id === folderId);
+      // Following or dropping a whole folder forgets the choices inside it.
+      const setFolder = async (folder: TrackerFolder, spaceId: string, on: boolean) => {
+        await set({ kind: "folder", id: folder.id, name: folder.name, parentId: spaceId }, on);
+        for (const entry of await entries()) {
+          const inside =
+            (entry.kind === "excluded" && entry.parentId === folder.id) ||
+            (entry.kind === "list" && folder.lists.some((list) => list.id === entry.id));
+          if (inside) await set(entry, false);
+        }
+      };
+
+      if (action === "ok") {
+        const chosen = await entries();
+        if (!chosen.some((e) => e.kind === "folder" || e.kind === "list")) return answer(clickupCopy.nothingSelected);
+        if (!chosen.some((e) => e.kind === "event")) return answer(clickupCopy.noEventSelected);
+        await answer();
+        if (await ensureWebhook(ctx, context)) await ctx.reply(confirmation(chosen));
+        return;
+      }
+      await answer();
+
+      if (action === "r") return root(Number(args[0]));
+      if (action === "e") return show(eventScreen(await entries()));
+      if (action === "E") {
+        const [kind, on] = args;
+        if (!TRACKER_EVENT_KINDS.includes(kind as TrackerEventKind)) return;
+        await set({ kind: "event", id: kind!, name: kind }, on === "1");
+        return show(eventScreen(await entries()));
+      }
+      if (action === "L") {
+        const [listId, on, page] = args;
+        const tree = await loadTree(tracker, userId, workspaceId);
+        const list = tree.lists.find((l) => l.id === listId);
+        if (list) await set({ kind: "list", id: list.id, name: list.name }, on === "1");
+        return show(rootScreen(tree, await entries(), Number(page)));
+      }
+      if (action === "F") {
+        const [spaceId = "", folderId = "", on, page] = args;
+        const tree = await loadTree(tracker, userId, workspaceId);
+        const folder = tree.folders.find((f) => f.id === folderId);
+        if (folder) await setFolder(folder, spaceId, on === "1");
+        return show(rootScreen(tree, await entries(), Number(page)));
+      }
+
+      const [spaceId = "", folderId = ""] = args;
+      const folder = await findFolder(spaceId, folderId);
+      if (!folder) return root(0);
+      if (action === "o") return show(folderScreen(folder, spaceId, await entries(), Number(args[2] ?? 0)));
+      if (action === "W") {
+        const [, , on, page] = args;
+        await setFolder(folder, spaceId, on === "1");
+        return show(folderScreen(folder, spaceId, await entries(), Number(page)));
+      }
+      if (action === "l") {
+        const [, , listId, on, page] = args;
+        const list = folder.lists.find((l) => l.id === listId);
+        if (list && has(await entries(), "folder", folder.id)) {
+          await set({ kind: "excluded", id: list.id, name: list.name, parentId: folder.id }, on !== "1");
+        } else if (list) {
+          await set({ kind: "list", id: list.id, name: list.name, folderName: folder.name }, on === "1");
+        }
+        return show(folderScreen(folder, spaceId, await entries(), Number(page)));
+      }
+    });
+    await answer();
+  });
+
+  bot.command("clickup_notify_off", (ctx) =>
+    gate.teamAction(ctx, "clickup-notify-off", async ({ teamId, userId }) => {
+      const webhooks = deps.trackerWebhooks;
+      if (!webhooks) {
+        await ctx.reply(clickupCopy.notConfigured);
+        return;
+      }
+      if (!(await gate.isAdmin(teamId, userId))) {
+        await ctx.reply(clickupCopy.adminOnly);
+        return;
+      }
+      if (!ctx.message?.is_topic_message) {
+        await ctx.reply(clickupCopy.notifyTopic);
+        return;
+      }
+      const webhook = await webhooks.repo.findByTeam(teamId);
+      if (!webhook) {
+        await ctx.reply(clickupCopy.notifyAlreadyOff);
+        return;
+      }
+      const deleted = await deleteRemote(webhooks.api, userId, webhook);
+      // Without the row its events are refused, so nothing else is announced.
+      await webhooks.repo.remove(teamId);
+      await ctx.reply(deleted ? clickupCopy.notifyOff : clickupCopy.notifyOffKept);
+    }),
+  );
+}

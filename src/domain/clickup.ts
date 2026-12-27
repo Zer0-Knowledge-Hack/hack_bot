@@ -56,7 +56,8 @@ function defuse(text: string): string {
     .join("");
 }
 
-const plain = (name: string): string => defuse(oneLine(name).slice(0, NAME_MAX));
+// Tracker text made safe to show in a message.
+export const plain = (name: string): string => defuse(oneLine(name).slice(0, NAME_MAX));
 
 export interface TrackerNoticeTask {
   // Null when the task could not be read.
