@@ -132,13 +132,14 @@ export function registerClickUpCommands(bot: Bot, deps: ClickUpCommandDeps): voi
     ctx: Context,
     event: string,
     action: (context: TeamActionContext) => Promise<void>,
+    reply: (text: string) => Promise<unknown> = (text) => ctx.reply(text),
   ): Promise<void> {
     const userId = ctx.from?.id;
     if (userId === undefined) return;
     const tracker = deps.taskTracker;
     const settings = deps.trackerSettingsRepo;
     if (!tracker || !settings) {
-      await ctx.reply(clickupCopy.notConfigured);
+      await reply(clickupCopy.notConfigured);
       return;
     }
     const teamId = await deps.resolveTeam(ctx, `${event}-team-resolution`);
@@ -147,17 +148,17 @@ export function registerClickUpCommands(bot: Bot, deps: ClickUpCommandDeps): voi
       // Also the membership check: the group alone does not make a caller a member.
       const member = await deps.memberRepo.findByTelegramUserId(userId);
       if (!member || !(await deps.membershipRepo.getByMember(teamId, member.id))) {
-        await ctx.reply(commonCopy.notMember);
+        await reply(commonCopy.notMember);
         return;
       }
       await action({ tracker, settings, teamId, userId });
       deps.logger.log({ event, outcome: "ok", teamId });
     } catch (err) {
       const errorCode = err instanceof Error ? err.name : "UnknownError";
-      const reply = trackerErrorReplies[errorCode];
-      deps.logger.log({ event, outcome: reply ? "refused" : "error", errorCode, ...failureReason(err), teamId });
-      if (!reply) throw err;
-      await ctx.reply(reply);
+      const refusal = trackerErrorReplies[errorCode];
+      deps.logger.log({ event, outcome: refusal ? "refused" : "error", errorCode, ...failureReason(err), teamId });
+      if (!refusal) throw err;
+      await reply(refusal);
     }
   }
 
