@@ -89,6 +89,10 @@ app.post("/clickup/webhook", clickUpBodyLimit, async (c) => {
       } catch {}
     };
     const result = await announceTrackerEvent(webhook, event, buildClickUpNotifier(c.env, clickUp, keepAlive));
+    if (result.kind === "retry") {
+      log("error", { errorCode: "TrackerUnavailable", reason: "retry" });
+      return c.text("Service Unavailable", 503);
+    }
     if (result.kind === "send-failed") {
       log("error", { errorCode: "AlertSendFailed", reason: result.failureClass });
     } else if (result.kind === "ignored") {

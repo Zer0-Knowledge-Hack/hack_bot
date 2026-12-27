@@ -27,6 +27,8 @@ import { createSafeLogger } from "./adapters/log/safe-logger";
 import { createClickUpAccessTokens } from "./adapters/clickup/access-tokens";
 import { createClickUpAccounts } from "./adapters/clickup/accounts";
 import { createD1ClickUpConnectRepo } from "./adapters/d1/clickup-connect-repo";
+import { createD1TrackerSelectionRepo } from "./adapters/d1/clickup-selection-repo";
+import { createTtlCache } from "./domain/tracker-cache";
 import { createD1TrackerSettingsRepo } from "./adapters/d1/clickup-settings-repo";
 import { createD1TrackerWebhookRepo } from "./adapters/d1/clickup-webhook-repo";
 import type { AnnounceTrackerEventDeps } from "./domain/usecases/announce-tracker-event";
@@ -106,6 +108,9 @@ function httpsUrl(value: string | undefined): URL | undefined {
   return URL.canParse(text) && text.startsWith("https://") ? new URL(text) : undefined;
 }
 
+// Per isolate and best effort: it only spares repeated reads of folders and lists.
+export const trackerCache = createTtlCache(clock, 60_000);
+
 // Fail closed: without both URLs there is no ClickUp login, and only the
 // ClickUp features report "not configured".
 export function buildClickUp(env: Env) {
@@ -147,6 +152,8 @@ export function buildClickUpNotifier(
     tracker: clickUp.webhooks.api,
     trackerWebhookRepo: clickUp.webhooks.repo,
     trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
+    trackerSelectionRepo: createD1TrackerSelectionRepo(env.DB),
+    trackerCache,
     trackerIdentityRepo: createD1TrackerIdentityRepo(env.DB),
     teamRepo: createD1TeamRepo(env.DB, idGen, clock),
     alertSender: createTelegramAlertSender(new Api(env.BOT_TOKEN)),
@@ -222,6 +229,8 @@ export function buildBot(env: Env) {
     taskTracker: clickUp?.tracker,
     trackerAccounts: clickUp?.accounts,
     trackerWebhooks: clickUp?.webhooks,
+    trackerSelectionRepo: createD1TrackerSelectionRepo(env.DB),
+    trackerCache,
     trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
     feedbackRepo,
     speechToText,

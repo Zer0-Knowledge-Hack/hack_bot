@@ -6,7 +6,10 @@ import { asMemberId, asMembershipId, asTeamId } from "../../src/domain/ids";
 import type { TeamId } from "../../src/domain/ids";
 import type {
   TaskTracker,
+  FollowedEntry,
   TrackerAccounts,
+  TrackerCache,
+  TrackerSelectionRepo,
   TrackerSettings,
   TrackerSettingsRepo,
   TrackerWebhook,
@@ -45,12 +48,16 @@ function traced<T extends object>(target: T): T & { seen: unknown[][] } {
 export function fakeTaskTracker(overrides: Partial<TaskTracker & TrackerWebhooks> = {}) {
   return traced<TaskTracker & TrackerWebhooks>({
     createWebhook: async () => ({ id: "wh-1", secret: "s3cret" }),
+    listWebhooks: async () => [{ id: "wh-1", status: "active" }],
+    reactivateWebhook: async () => {},
     deleteWebhook: async () => {},
     getTask: async () => ({ name: "Ship", url: "https://app.clickup.com/t/a", listId: "5" }),
     currentUser: async () => ({ id: 7, username: "ana" }),
     listWorkspaces: async () => [{ id: "9", name: "Team" }],
     listTaskLists: async () => [{ id: "5", name: "Backlog", space: "Product", folder: null }],
     listOpenTasks: async () => ({ tasks: [], hasMore: false }),
+    listSpaces: async () => [{ id: "20", name: "Product" }],
+    listFolders: async () => [],
     createTask: async (_user, task) => ({ name: task.name, url: "https://app.clickup.com/t/new" }),
     ...overrides,
   });
@@ -80,6 +87,19 @@ export function fakeTrackerSettingsRepo(): TrackerSettingsRepo {
   };
 }
 
+export function fakeTrackerSelectionRepo(): TrackerSelectionRepo {
+  const rows = new Map<string, FollowedEntry>();
+  return {
+    get: async (teamId, workspaceId) =>
+      [...rows].filter(([key]) => key.startsWith(`${teamId}|${workspaceId}|`)).map(([, entry]) => entry),
+    set: async (teamId, workspaceId, entry, on) => {
+      const key = `${teamId}|${workspaceId}|${entry.kind}|${entry.id}`;
+      if (on) rows.set(key, { name: entry.id, parentId: null, folderName: null, ...entry });
+      else rows.delete(key);
+    },
+  };
+}
+
 export function fakeTrackerWebhookRepo(): TrackerWebhookRepo {
   const rows = new Map<TeamId, TrackerWebhook>();
   return {
@@ -102,13 +122,24 @@ export async function makeClickUpBot(
     accounts?: TrackerAccounts;
     configured?: boolean;
     role?: "admin" | "member";
+    cache?: TrackerCache;
   } = {},
 ) {
   const bot = new Bot("000000000:TEST-TOKEN-NOT-REAL", {
     botInfo: { id: 1, is_bot: true, first_name: "TestBot", username: "test_bot" } as never,
   });
   const replies: Array<{ chatId: number; text: string }> = [];
+  type Button = { text: string; callback_data: string };
+  // The buttons of the menu as last drawn, and the answers to taps.
+  const menu: { text: string; buttons: Button[] } = { text: "", buttons: [] };
+  const answers: Array<string | undefined> = [];
   bot.api.config.use((_prev, method, payload) => {
+    const markup = (payload as { reply_markup?: { inline_keyboard: Button[][] } }).reply_markup;
+    if (markup) {
+      menu.text = (payload as { text: string }).text;
+      menu.buttons = markup.inline_keyboard.flat();
+    }
+    if (method === "answerCallbackQuery") answers.push((payload as { text?: string }).text);
     if (method === "sendMessage") {
       const p = payload as { chat_id: number; text: string };
       replies.push({ chatId: p.chat_id, text: p.text });
@@ -130,6 +161,7 @@ export async function makeClickUpBot(
   const feedbackRepo = fakeFeedbackRepo();
   const nlConfirmationRepo = fakeNlConfirmationRepo();
   const trackerWebhookRepo = fakeTrackerWebhookRepo();
+  const trackerSelectionRepo = fakeTrackerSelectionRepo();
   registerClickUpCommands(bot, {
     trackerWebhooks:
       options.configured === false
@@ -145,6 +177,8 @@ export async function makeClickUpBot(
     memberRepo,
     chatPublisher,
     trackerSettingsRepo,
+    trackerSelectionRepo,
+    trackerCache: options.cache,
     clock: fakeClock(),
     logger: createSafeLogger(),
     resolveTeam: async () => TEAM,
@@ -168,5 +202,31 @@ export async function makeClickUpBot(
     } as Update);
   };
 
-  return { send, replies, tracker, trackerSettingsRepo, trackerWebhookRepo, chatPublisher, feedbackRepo, nlConfirmationRepo };
+  // Taps the button whose label contains `label`, in the topic.
+  const tap = async (label: string, userId = 42) => {
+    const button = menu.buttons.find((b) => b.text.includes(label));
+    if (!button) throw new Error(`No button "${label}" in: ${menu.buttons.map((b) => b.text).join(" | ")}`);
+    await press(button.callback_data, userId);
+  };
+  const press = (data: string, userId = 42) => {
+    updateId += 1;
+    return bot.handleUpdate({
+      update_id: updateId,
+      callback_query: {
+        id: String(updateId),
+        chat_instance: "1",
+        data,
+        from: { id: userId, is_bot: false, first_name: "Ana" },
+        message: {
+          message_id: 1,
+          date: 1,
+          chat: { id: GROUP_ID, type: "supergroup" },
+          is_topic_message: true,
+          message_thread_id: 7,
+        },
+      },
+    } as Update);
+  };
+
+  return { send, tap, press, menu, answers, trackerSelectionRepo, replies, tracker, trackerSettingsRepo, trackerWebhookRepo, chatPublisher, feedbackRepo, nlConfirmationRepo };
 }

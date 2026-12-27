@@ -506,10 +506,47 @@ export interface TaskTracker {
     telegramUserId: number,
     query: { workspaceId: string; assigneeId: number },
   ): Promise<TrackerTaskPage>;
+  listSpaces(telegramUserId: number, workspaceId: string): Promise<TrackerSpace[]>;
+  listFolders(telegramUserId: number, spaceId: string): Promise<TrackerFolder[]>;
   createTask(
     telegramUserId: number,
     task: { listId: string; name: string; description?: string },
   ): Promise<{ name: string; url: string }>;
+}
+
+export interface TrackerSpace {
+  id: string;
+  name: string;
+}
+
+export interface TrackerFolder {
+  id: string;
+  name: string;
+  lists: Array<{ id: string; name: string }>;
+}
+
+// One choice of what a team follows: a whole folder (`parentId` is its space),
+// a list (`folderName` is its folder, if any), a list left out of a followed
+// folder (`parentId` is that folder) or an event kind (`id` is the kind).
+export interface FollowedEntry {
+  kind: "folder" | "list" | "excluded" | "event";
+  id: string;
+  name: string;
+  parentId: string | null;
+  folderName: string | null;
+}
+
+export interface TrackerSelectionRepo {
+  get(teamId: TeamId, workspaceId: string): Promise<FollowedEntry[]>;
+  // Adds or removes the entry. Setting it twice changes nothing.
+  set(teamId: TeamId, workspaceId: string, entry: Pick<FollowedEntry, "kind" | "id"> & Partial<FollowedEntry>, on: boolean): Promise<void>;
+}
+
+// A short-lived cache of what was read from the tracker.
+export interface TrackerCache {
+  get<T>(key: string): T | undefined;
+  set(key: string, value: unknown): void;
+  clear(): void;
 }
 
 // Task events pushed by the tracker (issue #65). Same identity rule as
@@ -517,9 +554,13 @@ export interface TaskTracker {
 export interface TrackerWebhooks {
   createWebhook(
     telegramUserId: number,
-    webhook: { workspaceId: string; listId: string; endpoint: string },
+    // Covers the whole workspace.
+    webhook: { workspaceId: string; endpoint: string },
   ): Promise<{ id: string; secret: string }>;
   deleteWebhook(telegramUserId: number, webhook: { workspaceId: string; webhookId: string }): Promise<void>;
+  // Only the webhooks the person created. `status` is the tracker's health.
+  listWebhooks(telegramUserId: number, workspaceId: string): Promise<Array<{ id: string; status: string | null }>>;
+  reactivateWebhook(telegramUserId: number, webhook: { workspaceId: string; webhookId: string }): Promise<void>;
   getTask(telegramUserId: number, taskId: string): Promise<{ name: string; url: string; listId: string }>;
 }
 
@@ -529,6 +570,8 @@ export interface TrackerWebhook {
   teamId: TeamId;
   webhookId: string;
   workspaceId: string;
+  // Empty for a Workspace webhook, filtered by the team's selection; else the
+  // one list an older setup follows.
   listId: string;
   threadId: number;
   adminTelegramUserId: number;

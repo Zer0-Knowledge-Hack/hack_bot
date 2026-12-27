@@ -49,13 +49,13 @@ ClickUp features go through a [clickup-mcp](docs/architecture.md#clickup) server
 
 ### ClickUp notifications
 
-A team admin who owns or administers the ClickUp Workspace runs `/clickup_notify` inside a forum topic, after choosing the default list with `/clickup_list`. The topic then gets one notice when a task of that list is created, gets an assignee, receives a comment, moves to a status containing "review" or "revisión", or reaches a done or closed status (one whose name contains "cancel" is not announced). Task names are read with that admin's connection, and comment notices carry an excerpt of up to 300 characters, so the group sees both even if a member cannot open the list in ClickUp. While the admin's connection cannot read the task, the notice goes out without name and excerpt. Comment text is not stored or logged; chat messages, comment edits and doc edits are not announced.
+A team admin runs `/clickup_notify` inside a forum topic and picks, with buttons, what the topic announces: whole folders (including lists created later, with single lists left out), single lists, and event types (created, assigned, commented, review, completed). Nothing is selected at first. **Listo** turns the notices on; this needs a ClickUp Workspace owner or admin, because it creates one Workspace webhook. Later changes apply at once and need no new webhook. The ClickUp MCP server must support Workspace webhooks.
 
-A new assignee, and whoever a comment mentions or is assigned to, is mentioned in Telegram if they are a team member who connected their account with `/clickup`; everyone else is only named. The first notice that needs it reads each connected member's ClickUp user id with their own connection and keeps it.
+A notice has one item per line: task, folder and list, who did it, who it is for, and the link. It never carries comment text. Events outside the selection are dropped without being stored. Names are read with the connection of the admin who turned the notices on, so the group sees them even if a member cannot open the list in ClickUp; while that connection cannot read a task, its event is dropped, except that on a passing ClickUp failure (rate limit, server error, no answer) the bot asks ClickUp to deliver it again. A status containing "review" or "revisión" counts as review; a done or closed status counts as completed, unless its name contains "cancel". Chat messages, comment edits and doc edits are not announced.
 
-A webhook only receives the events it was created with. To start receiving comments on an existing setup, the admin who turned notifications on runs `/clickup_notify` again in the topic, which replaces the webhook. If another admin does it, ClickUp keeps the old webhook (the bot ignores its events) until its creator deletes it.
+A setup made before the menu keeps announcing its one list until the admin opens the menu and presses **Listo**.
 
-`/clickup_notify_off` turns the notices off. Changing the default list stops the notices until `/clickup_notify` is run again.
+`/clickup_notify_off` turns the notices off and keeps the selection. Pressing **Listo** again checks the webhook with that admin's connection: a suspended one is reactivated, and a missing one (or one another admin created) is replaced. Folders and lists are cached for a minute, so a list moved between folders may take that long to be noticed; each announced event still reads its task, which counts against ClickUp's per-minute limit.
 
 ## HTTP Endpoints
 

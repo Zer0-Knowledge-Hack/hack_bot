@@ -7,7 +7,6 @@ import {
   PublishFailedError,
   TrackerNotConnectedError,
   TrackerUnavailableError,
-  TrackerWebhookRefusedError,
   TrackerWriteUncertainError,
 } from "../../domain/errors";
 import type { TeamId } from "../../domain/ids";
@@ -23,8 +22,9 @@ import type {
   RepoTopicLinkRepo,
   TaskTracker,
   TrackerAccounts,
+  TrackerCache,
+  TrackerSelectionRepo,
   TrackerSettingsRepo,
-  TrackerWebhook,
   TrackerWebhookRepo,
   TrackerWebhooks,
 } from "../../domain/ports";
@@ -34,6 +34,7 @@ import { listMyTasks, resolveTeamWorkspace } from "../../domain/usecases/list-my
 import { proposeTask } from "../../domain/usecases/propose-task";
 import { createNlConfirmation } from "../../domain/usecases/resolve-nl-confirmation";
 import { formatMyTasks } from "./clickup-format";
+import { registerClickUpNotify } from "./clickup-notify";
 import { runCommand, type DomainErrorReplies } from "./command-outcome";
 import { clickupCopy, commonCopy, nlConfirmCopy, teamResolutionCopy } from "./copy";
 import { isPrivateChat } from "./team-picker";
@@ -46,6 +47,9 @@ export interface ClickUpCommandDeps {
   nlConfirmationRepo: NlConfirmationRepo;
   idGen: IdGen;
   trackerSettingsRepo?: TrackerSettingsRepo;
+  // What each team follows in the notifications.
+  trackerSelectionRepo?: TrackerSelectionRepo;
+  trackerCache?: TrackerCache;
   // Notifications: the webhook tools, their store and this bot's endpoint.
   trackerWebhooks?: { api: TrackerWebhooks; repo: TrackerWebhookRepo; endpoint: string };
   memberRepo: MemberRepo;
@@ -259,109 +263,7 @@ export function registerClickUpCommands(bot: Bot, deps: ClickUpCommandDeps): voi
     });
   });
 
-  // False when ClickUp did not confirm: only the person who created a webhook
-  // can delete it, and the bot never acts with someone else's login for this.
-  async function deleteRemote(api: TrackerWebhooks, userId: number, webhook: TrackerWebhook): Promise<boolean> {
-    try {
-      await api.deleteWebhook(userId, { workspaceId: webhook.workspaceId, webhookId: webhook.webhookId });
-      return true;
-    } catch (err) {
-      const errorCode = err instanceof Error ? err.name : "UnknownError";
-      if (!(errorCode in trackerErrorReplies)) throw err;
-      deps.logger.log({
-        event: "clickup-delete-webhook",
-        outcome: "error",
-        errorCode,
-        ...failureReason(err),
-        teamId: webhook.teamId,
-      });
-      return false;
-    }
-  }
-
-  bot.command("clickup_notify", (ctx) =>
-    teamAction(ctx, "clickup-notify", async ({ settings, teamId, userId }) => {
-      const webhooks = deps.trackerWebhooks;
-      if (!webhooks) {
-        await ctx.reply(clickupCopy.notConfigured);
-        return;
-      }
-      if (!(await isAdmin(teamId, userId))) {
-        await ctx.reply(clickupCopy.adminOnly);
-        return;
-      }
-      const threadId = ctx.message?.is_topic_message ? ctx.message.message_thread_id : undefined;
-      if (threadId === undefined) {
-        await ctx.reply(clickupCopy.notifyTopic);
-        return;
-      }
-      const current = await settings.get(teamId);
-      if (!current?.listId) {
-        await ctx.reply(clickupCopy.noDefaultList);
-        return;
-      }
-      // ClickUp refuses a duplicate webhook, so the old one goes first.
-      const previous = await webhooks.repo.findByTeam(teamId);
-      if (previous) {
-        await deleteRemote(webhooks.api, userId, previous);
-        await webhooks.repo.remove(teamId);
-      }
-      const { workspaceId, listId } = current;
-      let created: { id: string; secret: string };
-      try {
-        created = await webhooks.api.createWebhook(userId, { workspaceId, listId, endpoint: webhooks.endpoint });
-      } catch (err) {
-        if (err instanceof TrackerWebhookRefusedError) {
-          deps.logger.log({ event: "clickup-create-webhook", outcome: "refused", errorCode: err.name, reason: err.reason, teamId });
-          await ctx.reply(err.reason === "role" ? clickupCopy.notifyRoleRequired : clickupCopy.notifyEndpointRefused);
-          return;
-        }
-        if (!(err instanceof TrackerUnavailableError || err instanceof TrackerWriteUncertainError)) throw err;
-        deps.logger.log({
-          event: "clickup-create-webhook",
-          outcome: "error",
-          errorCode: err.name,
-          ...failureReason(err),
-          teamId,
-        });
-        await ctx.reply(clickupCopy.notifyFailed);
-        return;
-      }
-      await webhooks.repo.save(
-        { teamId, webhookId: created.id, workspaceId, listId, threadId, adminTelegramUserId: userId },
-        created.secret,
-        deps.clock.now(),
-      );
-      await ctx.reply(clickupCopy.notifyOn(current.listName ?? listId));
-    }),
-  );
-
-  bot.command("clickup_notify_off", (ctx) =>
-    teamAction(ctx, "clickup-notify-off", async ({ teamId, userId }) => {
-      const webhooks = deps.trackerWebhooks;
-      if (!webhooks) {
-        await ctx.reply(clickupCopy.notConfigured);
-        return;
-      }
-      if (!(await isAdmin(teamId, userId))) {
-        await ctx.reply(clickupCopy.adminOnly);
-        return;
-      }
-      if (!ctx.message?.is_topic_message) {
-        await ctx.reply(clickupCopy.notifyTopic);
-        return;
-      }
-      const webhook = await webhooks.repo.findByTeam(teamId);
-      if (!webhook) {
-        await ctx.reply(clickupCopy.notifyAlreadyOff);
-        return;
-      }
-      const deleted = await deleteRemote(webhooks.api, userId, webhook);
-      // Without the row its events are refused, so nothing else is announced.
-      await webhooks.repo.remove(teamId);
-      await ctx.reply(deleted ? clickupCopy.notifyOff : clickupCopy.notifyOffKept);
-    }),
-  );
+  registerClickUpNotify(bot, deps, { teamAction, isAdmin, errorReplies: trackerErrorReplies, failureReason });
 
   bot.command("task", async (ctx) => {
     const wanted = ctx.match.trim();

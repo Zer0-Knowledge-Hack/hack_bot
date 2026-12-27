@@ -8,7 +8,6 @@ import { classifyTelegramFailure } from "./send-failure";
 // Explicit entities, so no `parse_mode`: the text itself stays inert.
 function toEntity(span: TextSpan): MessageEntity {
   const { offset, length } = span;
-  if (span.type === "quote") return { type: "blockquote", offset, length };
   // Telegram only needs the id of the user to notify.
   const user = { id: span.telegramUserId, is_bot: false, first_name: "" };
   return { type: "text_mention", offset, length, user };

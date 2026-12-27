@@ -98,6 +98,8 @@ export interface CommandDeps extends HackathonCommandDeps {
   trackerAccounts?: TrackerAccounts;
   trackerSettingsRepo?: TrackerSettingsRepo;
   trackerWebhooks?: ClickUpCommandDeps["trackerWebhooks"];
+  trackerSelectionRepo?: ClickUpCommandDeps["trackerSelectionRepo"];
+  trackerCache?: ClickUpCommandDeps["trackerCache"];
   feedbackRepo?: FeedbackRepo;
   feedbackSynthesizer?: FeedbackSynthesizer;
   speechToText?: SpeechToText;

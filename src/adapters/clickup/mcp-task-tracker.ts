@@ -22,9 +22,13 @@ type Tool =
   | "get_current_user"
   | "list_workspaces"
   | "list_lists"
+  | "list_spaces"
+  | "list_folders"
   | "search_tasks"
   | "create_task"
   | "create_webhook"
+  | "list_webhooks"
+  | "update_webhook"
   | "delete_webhook"
   | "get_task";
 
@@ -50,7 +54,7 @@ function toDomainError(message: string, write: boolean, tool: Tool): Error {
   }
   if (message.startsWith("ClickUp 429")) return new TrackerRateLimitedError("Rate limited");
   const reason = toReason(message);
-  if (tool === "create_webhook") {
+  if (tool === "create_webhook" || tool === "list_webhooks" || tool === "update_webhook") {
     if (message.startsWith("The endpoint is not an allowed destination")) return new TrackerWebhookRefusedError("endpoint");
     if (reason === "role") return new TrackerWebhookRefusedError("role");
   }
@@ -135,6 +139,24 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
       return lists.map((l) => ({ id: String(l.id), name: l.name, space: l.space, folder: l.folder ?? null }));
     },
 
+    async listSpaces(telegramUserId, workspaceId) {
+      const spaces = (await call(telegramUserId, "list_spaces", { workspaceId })) as Array<{ id: string; name: string }>;
+      return spaces.map((s) => ({ id: String(s.id), name: s.name }));
+    },
+
+    async listFolders(telegramUserId, spaceId) {
+      const folders = (await call(telegramUserId, "list_folders", { spaceId })) as Array<{
+        id: string;
+        name: string;
+        lists?: Array<{ id: string; name: string }>;
+      }>;
+      return folders.map((f) => ({
+        id: String(f.id),
+        name: f.name,
+        lists: (f.lists ?? []).map((l) => ({ id: String(l.id), name: l.name })),
+      }));
+    },
+
     async listOpenTasks(telegramUserId, { workspaceId, assigneeId }) {
       const page = (await call(telegramUserId, "search_tasks", {
         workspaceId,
@@ -176,6 +198,18 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
 
     async deleteWebhook(telegramUserId, webhook) {
       await call(telegramUserId, "delete_webhook", { ...webhook }, true);
+    },
+
+    async listWebhooks(telegramUserId, workspaceId) {
+      const webhooks = (await call(telegramUserId, "list_webhooks", { workspaceId })) as Array<{
+        id: string;
+        status?: string;
+      }>;
+      return webhooks.map((w) => ({ id: String(w.id), status: w.status ?? null }));
+    },
+
+    async reactivateWebhook(telegramUserId, webhook) {
+      await call(telegramUserId, "update_webhook", { ...webhook, reactivate: true }, true);
     },
 
     async getTask(telegramUserId, taskId) {
