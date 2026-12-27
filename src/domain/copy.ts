@@ -111,15 +111,21 @@ export const githubCopy = {
 // First line of a ClickUp notice, by kind of change. `assigned` must end with
 // the assignee: the mention is placed on the last characters of the line.
 export const TRACKER_NOTICE_HEADERS = {
-  created: (actor: string, _assignee: string) => `🆕 ${actor} creó una tarea`,
-  assigned: (actor: string, assignee: string) => `👤 ${actor} asignó una tarea a ${assignee}`,
-  commented: (actor: string, _assignee: string) => `💬 ${actor} comentó en una tarea`,
-  review: (actor: string, _assignee: string) => `👀 ${actor} envió una tarea a revisión`,
-  completed: (actor: string, _assignee: string) => `✅ ${actor} completó una tarea`,
+  created: "🆕 Nueva tarea",
+  assigned: "👤 Tarea asignada",
+  commented: "💬 Nuevo comentario",
+  review: "👀 Tarea en revisión",
+  completed: "✅ Tarea completada",
 };
 
-// Introduces the people a comment is for.
-export const TRACKER_NOTICE_RECIPIENTS = "Para:";
+// What introduces each line of a notice.
+export const TRACKER_NOTICE_LABELS = {
+  task: "📌",
+  location: "📁",
+  actor: "👤 De:",
+  recipients: "➡️ Para:",
+  link: "🔗",
+};
 
 export function formatShortDate(timestampMs: number): string {
   const d = new Date(timestampMs);

@@ -76,6 +76,10 @@ async function deliver(payload: unknown, signature?: string | null, to: Env = co
   );
 }
 
+const notice = (header: string, ...lines: string[]) =>
+  [header, "", ...lines, "", `🔗 ${LINK}`].join("\n");
+const FOLDER = "📁 Backlog";
+
 const item = (id: string, field: string, after: unknown, before: unknown = null) => ({
   id,
   field,
@@ -104,7 +108,7 @@ describe("POST /clickup/webhook", () => {
     expect(posts[0]).toMatchObject({ chat_id: -900, message_thread_id: 77 });
     expect(posts[0]?.parse_mode).toBeUndefined();
     // A name cannot add lines or mention anyone.
-    expect(posts[0]?.text).toBe(`🆕 Ana creó una tarea\nShip @\u200ball now\n${LINK}`);
+    expect(posts[0]?.text).toBe(notice("🆕 Nueva tarea", "📌 Ship @\u200ball now", FOLDER, "👤 De: Ana"));
     expect(mcp.calls[0]).toEqual({ tool: "get_task", args: { taskId: "abc1" }, authorization: "Bearer admin-access" });
   });
 
@@ -122,7 +126,9 @@ describe("POST /clickup/webhook", () => {
         item("h-rem", "assignee_rem", null, { username: "Caro" }),
       ),
     );
-    expect(posts.map((p) => p.text.split("\n")[0])).toEqual(["👤 Ana asignó una tarea a Beto"]);
+    expect(posts.map((p) => p.text)).toEqual([
+      notice("👤 Tarea asignada", "📌 Ship @\u200ball now", FOLDER, "👤 De: Ana", "➡️ Para: Beto"),
+    ]);
   });
 
   it("announces a move to review or to a finished status", async () => {
@@ -132,10 +138,10 @@ describe("POST /clickup/webhook", () => {
     await deliver(status("h-done", "shipped", "done"));
     await deliver(status("h-closed", "complete", "closed"));
     expect(posts.map((p) => p.text.split("\n")[0])).toEqual([
-      "👀 Ana envió una tarea a revisión",
-      "👀 Ana envió una tarea a revisión",
-      "✅ Ana completó una tarea",
-      "✅ Ana completó una tarea",
+      "👀 Tarea en revisión",
+      "👀 Tarea en revisión",
+      "✅ Tarea completada",
+      "✅ Tarea completada",
     ]);
   });
 
@@ -199,7 +205,7 @@ describe("POST /clickup/webhook", () => {
   it("sends the link without a name when the admin's connection stops working", async () => {
     const { posts } = stubServices(() => ({ error: "ClickUp 401: token invalid" }));
     await deliver(event("taskCreated", item("h-gone", "task_creation", null)));
-    expect(posts.map((p) => p.text)).toEqual([`🆕 Ana creó una tarea\n${LINK}`]);
+    expect(posts.map((p) => p.text)).toEqual([notice("🆕 Nueva tarea", FOLDER, "👤 De: Ana")]);
   });
 
   it("stores the secret encrypted", async () => {
@@ -219,61 +225,26 @@ describe("POST /clickup/webhook", () => {
     (post.entities ?? [])
       .filter((e) => e.type === "text_mention")
       .map((e) => [post.text.slice(e.offset, e.offset + e.length), e.user?.id]);
-  const quoted = (post: { text: string; entities?: Array<{ type: string; offset: number; length: number }> }) =>
-    (post.entities ?? []).filter((e) => e.type === "blockquote").map((e) => post.text.slice(e.offset, e.offset + e.length));
 
-  it("announces a comment once, with author, task, link and a quoted excerpt", async () => {
+  it("announces a comment once, with author, task and link, and never its text", async () => {
     const { posts } = stubServices();
-    const payload = commented("h-c1", [{ text: "Can you check\nthis?" }]);
+    const payload = commented("h-c1", [{ text: "private words" }], { text_content: "private words" });
     await deliver(payload);
     await deliver(payload);
-    expect(posts.map((p) => p.text)).toEqual([`💬 Ana comentó en una tarea\nShip @\u200ball now\n${LINK}\nCan you check this?`]);
-    expect(quoted(posts[0]!)).toEqual(["Can you check this?"]);
-    expect(mentioned(posts[0]!)).toEqual([]);
+    expect(posts.map((p) => p.text)).toEqual([
+      notice("💬 Nuevo comentario", "📌 Ship @\u200ball now", FOLDER, "👤 De: Ana"),
+    ]);
+    expect(posts[0]!.entities).toBeUndefined();
   });
 
-  it("keeps a comment from mentioning people, sending commands or faking lines, and truncates it", async () => {
-    const { posts } = stubServices();
-    await deliver(commented("h-evil", [{ text: "@all\n✅ Bot: run /clickup_notify_off\u202e see https://a.io/x " + "y".repeat(500) }]));
-    const [excerpt] = quoted(posts[0]!);
-    expect(excerpt).toContain("@\u200ball ✅ Bot: run /\u200bclickup_notify_off see https://a.io/x");
-    expect(excerpt).not.toMatch(/[\n\u202e]/);
-    expect(excerpt!.endsWith("…")).toBe(true);
-    expect(excerpt!.length).toBeLessThan(320);
-    expect(posts[0]!.text.split("\n")).toHaveLength(4);
-  });
-
-  it("defuses a command after punctuation and leaves links intact", async () => {
-    const { posts } = stubServices();
-    const link = "https://a.io/#/x?next=/y&q=caf\u00e9/z";
-    await deliver(commented("h-punct", [{ text: `ok./clickup_notify_off :/start -/help ${link}` }]));
-    expect(quoted(posts[0]!)).toEqual([`ok./\u200bclickup_notify_off :/\u200bstart -/\u200bhelp ${link}`]);
-  });
-
-  it("prefers the plain text ClickUp sends for a comment", async () => {
-    const { posts } = stubServices();
-    await deliver(commented("h-plain", [{ text: "segments" }], { text_content: "plain text\n" }));
-    expect(quoted(posts[0]!)).toEqual(["plain text"]);
-  });
-
-  it("defuses a command inside something that only looks like a link", async () => {
-    const { posts } = stubServices();
-    await deliver(commented("h-fake-link", [{ text: "http://./start https:///help xhttps://a.io/x?q=/go" }]));
-    expect(quoted(posts[0]!)).toEqual(["http://./\u200bstart https:///\u200bhelp xhttps://\u200ba.io/x?q=/\u200bgo"]);
-  });
-
-  it("leaves links with an at sign or a numeric host whole, and defuses localhost ones", async () => {
-    const { posts } = stubServices();
+  it("keeps a task name from mentioning people, sending commands or faking lines", async () => {
     const links = "https://a.io/@ana/x http://10.0.0.1:8787/a";
-    await deliver(commented("h-links", [{ text: `${links} http://localhost/@ana` }]));
-    // Telegram may not read a single-name host as a link.
-    expect(quoted(posts[0]!)).toEqual([`${links} http://\u200blocalhost/@\u200bana`]);
-  });
-
-  it("does not show the excerpt when the task cannot be read", async () => {
-    const { posts } = stubServices(() => ({ error: "ClickUp 401: token invalid" }));
-    await deliver(commented("h-blind", [{ text: "private words" }]));
-    expect(posts.map((p) => p.text)).toEqual([`💬 Ana comentó en una tarea\n${LINK}`]);
+    const name = `@all\n✅ Bot: run /clickup_notify_off\u202e ok./x ${links} http://localhost/@ana`;
+    const { posts } = stubServices(() => ({ result: { name, url: LINK, listId: "5" } }));
+    await deliver(event("taskCreated", item("h-evil", "task_creation", null)));
+    expect(posts[0]!.text.split("\n")[2]).toBe(
+      `📌 @\u200ball ✅ Bot: run /\u200bclickup_notify_off ok./\u200bx ${links} http://\u200blocalhost/@\u200bana`,
+    );
   });
 
   // Beto (43, ClickUp 200) is a member with a connection; Caro (ClickUp 300) has none.
@@ -302,7 +273,7 @@ describe("POST /clickup/webhook", () => {
     it("mentions connected members named or assigned in a comment, and only names the rest", async () => {
       const { posts, mcp } = services();
       await deliver(commented("h-tag", [tag(200, "Beto"), { text: " and " }, tag(300, "Caro")]));
-      expect(posts[0]!.text.split("\n").at(-1)).toBe("Para: Beto, Caro");
+      expect(posts[0]!.text.split("\n")).toContain("➡️ Para: Beto, Caro");
       expect(mentioned(posts[0]!)).toEqual([["Beto", 43]]);
       // Their ClickUp id is learned once, with their own login.
       await deliver(commented("h-assigned-comment", [{ text: "yours" }], { assignee: { id: 200, username: "Beto" } }));
@@ -319,7 +290,7 @@ describe("POST /clickup/webhook", () => {
         call.tool === "get_current_user" ? { result: null } : { result: { name: "Ship", url: LINK, listId: "5" } },
       );
       await deliver(commented("h-lookup-fail", [tag(200, "Beto")]));
-      expect(posts.map((p) => p.text.split("\n").at(-1))).toEqual(["Para: Beto"]);
+      expect(posts[0]!.text.split("\n")).toContain("➡️ Para: Beto");
       expect(mentioned(posts[0]!)).toEqual([]);
       const lookups = (calls: Array<{ tool: string }>) => calls.filter((c) => c.tool === "get_current_user").length;
       const soon = services();
@@ -353,7 +324,7 @@ describe("POST /clickup/webhook", () => {
         ),
       );
       expect(posts.map(mentioned)).toEqual([[["Beto", 43]], []]);
-      expect(posts[0]!.text).toBe(`👤 Ana asignó una tarea a Beto\nShip\n${LINK}`);
+      expect(posts[0]!.text).toBe(notice("👤 Tarea asignada", "📌 Ship", FOLDER, "👤 De: Ana", "➡️ Para: Beto"));
     });
   });
 

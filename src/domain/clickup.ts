@@ -1,4 +1,4 @@
-import { TRACKER_NOTICE_HEADERS, TRACKER_NOTICE_RECIPIENTS } from "./copy";
+import { TRACKER_NOTICE_HEADERS, TRACKER_NOTICE_LABELS } from "./copy";
 
 // The task changes worth announcing. The adapter (adapters/clickup/webhook) is
 // the only place that reads the raw payload.
@@ -14,7 +14,6 @@ export interface TrackerChange {
   assignee?: string;
   // Who has to act: the new assignee, or those a comment names or is assigned to.
   people?: TrackerPerson[];
-  comment?: string;
 }
 
 export interface TrackerEvent {
@@ -24,9 +23,7 @@ export interface TrackerEvent {
 }
 
 // A range of the notice text, in UTF-16 units as Telegram counts them.
-export type TextSpan =
-  | { type: "mention"; offset: number; length: number; telegramUserId: number }
-  | { type: "quote"; offset: number; length: number };
+export type TextSpan = { type: "mention"; offset: number; length: number; telegramUserId: number };
 
 export interface TrackerNotice {
   text: string;
@@ -34,7 +31,6 @@ export interface TrackerNotice {
 }
 
 const NAME_MAX = 256;
-const EXCERPT_MAX = 300;
 
 // Messages are plain text, so markup is inert. Tracker text can still add lines
 // that look like the bot's own, reorder them, mention people or offer a command
@@ -59,44 +55,45 @@ function defuse(text: string): string {
 
 const plain = (name: string): string => defuse(oneLine(name).slice(0, NAME_MAX));
 
-function excerpt(comment: string): string {
-  const chars = Array.from(oneLine(comment));
-  return defuse(chars.length > EXCERPT_MAX ? `${chars.slice(0, EXCERPT_MAX).join("")}…` : chars.join(""));
+export interface TrackerNoticeTask {
+  // Null when the task could not be read.
+  name: string | null;
+  // "folder / list".
+  location: string | null;
+  url: string;
 }
 
+// One item per line, with a blank line between blocks. Never the comment text.
 // `telegramIds` maps a tracker user id to the Telegram user connected to it.
 export function formatTrackerNotice(
   change: TrackerChange,
-  task: { name: string | null; url: string },
-  { telegramIds = new Map<number, number>(), showComment = false } = {},
+  task: TrackerNoticeTask,
+  telegramIds = new Map<number, number>(),
 ): TrackerNotice {
   const spans: TextSpan[] = [];
-  let text = TRACKER_NOTICE_HEADERS[change.kind](plain(change.actor), plain(change.assignee ?? ""));
-  const mention = (offset: number, name: string, person: TrackerPerson) => {
-    const telegramUserId = telegramIds.get(person.id);
-    if (telegramUserId !== undefined) spans.push({ type: "mention", offset, length: name.length, telegramUserId });
+  let text = `${TRACKER_NOTICE_HEADERS[change.kind]}\n`;
+  const line = (label: string, value: string) => {
+    text += `\n${label} ${value}`;
   };
-  const people = change.people ?? [];
-  // The header ends with the assignee's name.
-  if (change.kind === "assigned" && people[0]) {
-    const name = plain(people[0].name);
-    mention(text.length - name.length, name, people[0]);
-  }
-  for (const line of [task.name === null ? null : plain(task.name), task.url]) {
-    if (line !== null) text += `\n${line}`;
-  }
-  if (change.kind !== "commented") return { text, spans };
+  if (task.name !== null) line(TRACKER_NOTICE_LABELS.task, plain(task.name));
+  if (task.location !== null) line(TRACKER_NOTICE_LABELS.location, plain(task.location));
+  line(TRACKER_NOTICE_LABELS.actor, plain(change.actor));
 
-  const quote = showComment ? excerpt(change.comment ?? "") : "";
-  if (quote) {
-    spans.push({ type: "quote", offset: text.length + 1, length: quote.length });
-    text += `\n${quote}`;
+  const people = change.people ?? [];
+  const names =
+    change.kind === "assigned" ? [plain(change.assignee ?? "")] : people.map((person) => plain(person.name));
+  if (names.length > 0) {
+    text += `\n${TRACKER_NOTICE_LABELS.recipients} `;
+    names.forEach((name, index) => {
+      if (index > 0) text += ", ";
+      const person = people[index];
+      const telegramUserId = person && telegramIds.get(person.id);
+      if (telegramUserId !== undefined) {
+        spans.push({ type: "mention", offset: text.length, length: name.length, telegramUserId });
+      }
+      text += name;
+    });
   }
-  people.forEach((person, index) => {
-    text += index === 0 ? `\n${TRACKER_NOTICE_RECIPIENTS} ` : ", ";
-    const name = plain(person.name);
-    mention(text.length, name, person);
-    text += name;
-  });
+  text += `\n\n${TRACKER_NOTICE_LABELS.link} ${task.url}`;
   return { text, spans };
 }

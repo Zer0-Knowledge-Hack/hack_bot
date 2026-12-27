@@ -1,4 +1,4 @@
-import { formatTrackerNotice, type TrackerChange, type TrackerEvent } from "../clickup";
+import { formatTrackerNotice, type TrackerChange, type TrackerEvent, type TrackerNoticeTask } from "../clickup";
 import {
   AlertSendFailedError,
   NotFoundError,
@@ -110,16 +110,15 @@ export async function announceTrackerEvent(
   if (settings?.listId !== webhook.listId) return { kind: "ignored", reason: "other-list" };
 
   // Without the admin's connection the notice still goes out, with no name.
-  let task: { name: string | null; url: string } = {
+  let task: TrackerNoticeTask = {
     name: null,
+    location: settings.listName,
     url: `https://app.clickup.com/t/${event.taskId}`,
   };
-  let readable = false;
   try {
     const read = await deps.tracker.getTask(webhook.adminTelegramUserId, event.taskId);
     if (read.listId !== webhook.listId) return { kind: "ignored", reason: "other-list" };
-    task = read;
-    readable = true;
+    task = { ...task, name: read.name, url: read.url };
   } catch (err) {
     if (!isExpected(err)) throw err;
   }
@@ -135,8 +134,7 @@ export async function announceTrackerEvent(
       continue;
     }
     try {
-      // Without reading the task nothing confirms its list, so no comment text.
-      const notice = formatTrackerNotice(change, task, { telegramIds, showComment: readable });
+      const notice = formatTrackerNotice(change, task, telegramIds);
       await deps.alertSender.send(team.chatId, webhook.threadId, notice.text, notice.spans);
     } catch (err) {
       if (err instanceof AlertSendFailedError) return { kind: "send-failed", failureClass: err.failureClass };

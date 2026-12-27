@@ -30,7 +30,7 @@ interface HistoryItem {
   id?: unknown;
   field?: unknown;
   user?: { username?: unknown } | null;
-  comment?: { comment?: unknown; text_content?: unknown; assignee?: unknown } | null;
+  comment?: { comment?: unknown; assignee?: unknown } | null;
   before?: { status?: unknown } | null;
   after?: { id?: unknown; username?: unknown; status?: unknown; type?: unknown } | null;
 }
@@ -41,8 +41,8 @@ function toPerson(value: unknown, fallback?: unknown): TrackerPerson | null {
   return typeof id === "number" && typeof name === "string" ? { id, name } : null;
 }
 
-// The comment's text, and who it mentions or is assigned to, each once.
-function readComment(comment: NonNullable<HistoryItem["comment"]>): { comment: string; people: TrackerPerson[] } {
+// Who a comment mentions or is assigned to, each once. Its text is never read.
+function readCommentPeople(comment: NonNullable<HistoryItem["comment"]>): TrackerPerson[] {
   const segments = (Array.isArray(comment.comment) ? comment.comment : []).filter(
     (segment): segment is { type?: unknown; text?: unknown; user?: unknown } =>
       typeof segment === "object" && segment !== null,
@@ -56,11 +56,7 @@ function readComment(comment: NonNullable<HistoryItem["comment"]>): { comment: s
     add(toPerson(segment.user, typeof segment.text === "string" ? segment.text.replace(/^@/, "") : undefined));
   }
   add(toPerson(comment.assignee));
-  const text =
-    typeof comment.text_content === "string"
-      ? comment.text_content
-      : segments.map((segment) => (typeof segment.text === "string" ? segment.text : "")).join("");
-  return { comment: text, people: [...people.values()] };
+  return [...people.values()];
 }
 
 function toChange(event: string, item: HistoryItem): TrackerChange | null {
@@ -79,7 +75,7 @@ function toChange(event: string, item: HistoryItem): TrackerChange | null {
   }
   if (event === "taskCommentPosted") {
     if (item.field !== "comment" || typeof item.comment !== "object" || item.comment === null) return null;
-    return { ...base, kind: "commented", ...readComment(item.comment) };
+    return { ...base, kind: "commented", people: readCommentPeople(item.comment) };
   }
   if (event !== "taskStatusUpdated" || item.field !== "status") return null;
   // No previous status means the task was just created, already announced.
