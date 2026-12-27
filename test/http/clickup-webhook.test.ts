@@ -446,6 +446,22 @@ describe("POST /clickup/webhook while ClickUp fails", () => {
     expect(posts).toHaveLength(1);
   });
 
+  it("keeps announcing a followed folder when another followed space cannot be read", async () => {
+    for (const [id, spaceId] of [["29", "19"], ["30", "20"]] as const) {
+      const folder = { kind: "folder", id, parentId: spaceId } as const;
+      await createD1TrackerSelectionRepo(env.DB).set(failTeam, "9", folder, true);
+    }
+    let call = 0;
+    const { posts } = stubServices(({ tool }) => {
+      if (tool !== "list_folders") return { result: { name: "Ship", url: LINK, listId: "31" } };
+      return (call += 1) === 1
+        ? { error: "ClickUp 404: space not found" }
+        : { result: [{ id: "30", name: "Web", lists: [{ id: "31", name: "Sprint" }] }] };
+    });
+    expect((await deliver(created("x-space"))).status).toBe(200);
+    expect(posts).toHaveLength(1);
+  });
+
   it("drops, and logs, what will not be readable later either", async () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {});
     stubServices(() => ({ error: "ClickUp 404: task not found" }));

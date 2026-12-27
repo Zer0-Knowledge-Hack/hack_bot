@@ -157,14 +157,23 @@ async function findFollowed(
 
   // A followed folder covers the lists it holds now, however new they are.
   const followed = entries.filter((e) => e.kind === "folder");
+  // A space that cannot be read must not hide the folders of the others.
+  let failed: { err: unknown } | null = null;
   for (const spaceId of new Set(followed.map((e) => e.parentId))) {
     if (spaceId === null) continue;
-    for (const folder of await deps.tracker.listFolders(adminTelegramUserId, spaceId)) {
-      if (!followed.some((e) => e.id === folder.id)) continue;
-      const found = folder.lists.find((l) => l.id === listId);
-      if (found) return location(folder.name, found.name);
+    try {
+      for (const folder of await deps.tracker.listFolders(adminTelegramUserId, spaceId)) {
+        if (!followed.some((e) => e.id === folder.id)) continue;
+        const found = folder.lists.find((l) => l.id === listId);
+        if (found) return location(folder.name, found.name);
+      }
+    } catch (err) {
+      if (!isExpected(err)) throw err;
+      // A passing failure wins: a later delivery may still find the list.
+      if (!failed || isPassing(err)) failed = { err };
     }
   }
+  if (failed) throw failed.err;
   return null;
 }
 
