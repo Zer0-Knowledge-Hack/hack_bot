@@ -262,11 +262,12 @@ describe("POST /clickup/webhook", () => {
     expect(quoted(posts[0]!)).toEqual(["http://./\u200bstart https:///\u200bhelp xhttps://\u200ba.io/x?q=/\u200bgo"]);
   });
 
-  it("leaves links with an at sign or a numeric host whole", async () => {
+  it("leaves links with an at sign or a numeric host whole, and defuses localhost ones", async () => {
     const { posts } = stubServices();
-    const links = "https://a.io/@ana/x http://10.0.0.1:8787/a http://localhost/b";
-    await deliver(commented("h-links", [{ text: links }]));
-    expect(quoted(posts[0]!)).toEqual([links]);
+    const links = "https://a.io/@ana/x http://10.0.0.1:8787/a";
+    await deliver(commented("h-links", [{ text: `${links} http://localhost/@ana` }]));
+    // Telegram may not read a single-name host as a link.
+    expect(quoted(posts[0]!)).toEqual([`${links} http://\u200blocalhost/@\u200bana`]);
   });
 
   it("does not show the excerpt when the task cannot be read", async () => {
