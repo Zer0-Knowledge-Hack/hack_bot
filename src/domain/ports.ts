@@ -506,10 +506,40 @@ export interface TaskTracker {
     telegramUserId: number,
     query: { workspaceId: string; assigneeId: number },
   ): Promise<TrackerTaskPage>;
+  listSpaces(telegramUserId: number, workspaceId: string): Promise<TrackerSpace[]>;
+  listFolders(telegramUserId: number, spaceId: string): Promise<TrackerFolder[]>;
   createTask(
     telegramUserId: number,
     task: { listId: string; name: string; description?: string },
   ): Promise<{ name: string; url: string }>;
+}
+
+export interface TrackerSpace {
+  id: string;
+  name: string;
+}
+
+export interface TrackerFolder {
+  id: string;
+  name: string;
+  lists: Array<{ id: string; name: string }>;
+}
+
+// One choice of what a team follows: a whole folder (`parentId` is its space),
+// a list (`folderName` is its folder, if any), a list left out of a followed
+// folder (`parentId` is that folder) or an event kind (`id` is the kind).
+export interface FollowedEntry {
+  kind: "folder" | "list" | "excluded" | "event";
+  id: string;
+  name: string;
+  parentId: string | null;
+  folderName: string | null;
+}
+
+export interface TrackerSelectionRepo {
+  get(teamId: TeamId, workspaceId: string): Promise<FollowedEntry[]>;
+  // Adds the entry, or removes it when it is there.
+  toggle(teamId: TeamId, workspaceId: string, entry: FollowedEntry): Promise<void>;
 }
 
 // Task events pushed by the tracker (issue #65). Same identity rule as
@@ -529,6 +559,8 @@ export interface TrackerWebhook {
   teamId: TeamId;
   webhookId: string;
   workspaceId: string;
+  // Empty for a Workspace webhook, filtered by the team's selection; else the
+  // one list an older setup follows.
   listId: string;
   threadId: number;
   adminTelegramUserId: number;

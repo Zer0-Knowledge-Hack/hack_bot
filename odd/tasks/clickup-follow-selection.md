@@ -18,7 +18,7 @@ Depends on clickup-mcp#43 (webhooks without `listId`); existing setups keep work
 ## Tasks
 
 - T1 Notice layout without comment text (S5, S6). Inline. Done (RED 9 failing, GREEN 1289 passing).
-- T2 Selection storage and event filtering (S2, S3, S8, S9). Inline. Pending.
+- T2 Selection storage and event filtering (S2, S3, S8, S9). Inline. Done (RED then GREEN, 1294 passing).
 - T3 Menu, save flow, confirmation, docs (S1, S4, S7). Inline. Pending.
 
 ## Log

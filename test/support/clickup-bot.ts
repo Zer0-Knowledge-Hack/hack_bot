@@ -51,6 +51,8 @@ export function fakeTaskTracker(overrides: Partial<TaskTracker & TrackerWebhooks
     listWorkspaces: async () => [{ id: "9", name: "Team" }],
     listTaskLists: async () => [{ id: "5", name: "Backlog", space: "Product", folder: null }],
     listOpenTasks: async () => ({ tasks: [], hasMore: false }),
+    listSpaces: async () => [{ id: "20", name: "Product" }],
+    listFolders: async () => [],
     createTask: async (_user, task) => ({ name: task.name, url: "https://app.clickup.com/t/new" }),
     ...overrides,
   });

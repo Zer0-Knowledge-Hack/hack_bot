@@ -1,11 +1,13 @@
 import { env } from "cloudflare:test";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAesGcmCipher } from "../../src/adapters/crypto/aes-gcm-cipher";
 import { parseKeyRing } from "../../src/adapters/crypto/key-ring";
+import { createD1TrackerSelectionRepo } from "../../src/adapters/d1/clickup-selection-repo";
 import { createD1TrackerSettingsRepo } from "../../src/adapters/d1/clickup-settings-repo";
 import { createD1TrackerWebhookRepo } from "../../src/adapters/d1/clickup-webhook-repo";
 import { buildClickUp } from "../../src/composition";
 import { asTeamId } from "../../src/domain/ids";
+import type { FollowedEntry } from "../../src/domain/ports";
 import type { Env } from "../../src/env";
 import { app } from "../../src/index";
 import { fakeClickUpMcp, type FakeToolHandler } from "../fakes/clickup-mcp";
@@ -330,5 +332,88 @@ describe("POST /clickup/webhook", () => {
 
   it("does not exist without the ClickUp configuration", async () => {
     expect((await deliver(event("taskCreated"), undefined, base)).status).toBe(404);
+  });
+});
+
+describe("POST /clickup/webhook for a followed selection", () => {
+  const followTeam = asTeamId("team-follow-hook");
+  const selection = () => createD1TrackerSelectionRepo(env.DB);
+  const entry = (kind: FollowedEntry["kind"], id: string, name: string, parentId: string | null = null) => ({
+    kind,
+    id,
+    name,
+    parentId,
+    folderName: null,
+  });
+
+  beforeAll(async () => {
+    await env.DB.prepare("INSERT INTO teams (id, telegram_chat_id, created_at) VALUES ('team-follow-hook', -903, 0)").run();
+    await webhooks().save(
+      { teamId: followTeam, webhookId: "wh-ws", workspaceId: "9", listId: "", threadId: 5, adminTelegramUserId: ADMIN },
+      SECRET,
+      0,
+    );
+  });
+
+  beforeEach(async () => {
+    await env.DB.prepare("DELETE FROM clickup_follows").run();
+    for (const followed of [
+      entry("list", "70", "Loose"),
+      entry("folder", "30", "Web", "20"),
+      entry("excluded", "32", "Old", "30"),
+      entry("event", "created", "created"),
+    ]) {
+      await selection().toggle(followTeam, "9", followed);
+    }
+  });
+
+  // The folder holds lists 31 (also one created after the selection) and 32.
+  const services = (listId: string) =>
+    stubServices((call) =>
+      call.tool === "list_folders"
+        ? { result: [{ id: "30", name: "Web", lists: [{ id: "31", name: "Sprint" }, { id: "32", name: "Old" }] }] }
+        : { result: { name: "Ship", url: LINK, listId } },
+    );
+  const created = (id: string) => ({ ...event("taskCreated", item(id, "task_creation", null)), webhook_id: "wh-ws" });
+  const claims = async () =>
+    (await env.DB.prepare("SELECT history_item_id AS id FROM clickup_webhook_events WHERE webhook_id = 'wh-ws'").all()).results;
+
+  it("announces a followed list and any list of a followed folder", async () => {
+    const loose = services("70");
+    await deliver(created("f-loose"));
+    expect(loose.posts.map((p) => p.text)).toEqual([notice("🆕 Nueva tarea", "📌 Ship", "📁 Loose", "👤 De: Ana")]);
+    expect(loose.posts[0]).toMatchObject({ chat_id: -903, message_thread_id: 5 });
+
+    const inFolder = services("31");
+    await deliver(created("f-folder"));
+    expect(inFolder.posts.map((p) => p.text)).toEqual([
+      notice("🆕 Nueva tarea", "📌 Ship", "📁 Web / Sprint", "👤 De: Ana"),
+    ]);
+    expect(inFolder.mcp.calls.at(-1)).toMatchObject({ tool: "list_folders", args: { spaceId: "20" } });
+  });
+
+  it("drops an excluded or unfollowed list without posting or storing it", async () => {
+    const before = await claims();
+    for (const listId of ["32", "99"]) {
+      const { posts } = services(listId);
+      expect((await deliver(created(`f-drop-${listId}`))).status).toBe(200);
+      expect(posts).toEqual([]);
+    }
+    expect(await claims()).toEqual(before);
+  });
+
+  it("drops an unfollowed event, or any with nothing followed, without reading the task", async () => {
+    const off = services("70");
+    await deliver({ ...status("f-done", "done", "done"), webhook_id: "wh-ws" });
+    await env.DB.prepare("DELETE FROM clickup_follows WHERE kind != 'event'").run();
+    await deliver(created("f-none"));
+    expect(off.posts).toEqual([]);
+    expect(off.mcp.calls).toEqual([]);
+  });
+
+  it("drops an event whose list cannot be read", async () => {
+    const { posts } = stubServices(() => ({ error: "ClickUp 401: token invalid" }));
+    await deliver(created("f-blind"));
+    expect(posts).toEqual([]);
   });
 });

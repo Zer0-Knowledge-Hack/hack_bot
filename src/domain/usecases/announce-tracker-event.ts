@@ -12,8 +12,10 @@ import type {
   Clock,
   Logger,
   TaskTracker,
+  FollowedEntry,
   TeamRepo,
   TrackerIdentityRepo,
+  TrackerSelectionRepo,
   TrackerSettingsRepo,
   TrackerWebhook,
   TrackerWebhookRepo,
@@ -21,7 +23,8 @@ import type {
 } from "../ports";
 
 export interface AnnounceTrackerEventDeps {
-  tracker: TrackerWebhooks & Pick<TaskTracker, "currentUser">;
+  tracker: TrackerWebhooks & Pick<TaskTracker, "currentUser" | "listFolders">;
+  trackerSelectionRepo: TrackerSelectionRepo;
   trackerIdentityRepo: TrackerIdentityRepo;
   trackerWebhookRepo: TrackerWebhookRepo;
   trackerSettingsRepo: TrackerSettingsRepo;
@@ -40,7 +43,7 @@ const LOOKUP_RETRY_MS = 60 * 60 * 1000;
 
 export type AnnounceTrackerEventResult =
   | { kind: "handled"; announced: number }
-  | { kind: "ignored"; reason: "other-list" }
+  | { kind: "ignored"; reason: "other-list" | "not-followed" | "unreadable" }
   | { kind: "send-failed"; failureClass: AlertSendFailureClass };
 
 function isExpected(err: unknown): boolean {
@@ -97,8 +100,89 @@ async function findTelegramIds(
   }
 }
 
-// The webhook must already be authenticated. A task is read and announced only
-// while its list is still the team's default list.
+interface Readable {
+  changes: TrackerChange[];
+  task: TrackerNoticeTask;
+}
+
+type Ignored = Extract<AnnounceTrackerEventResult, { kind: "ignored" }>;
+
+const ignored = (reason: Ignored["reason"]): Ignored => ({ kind: "ignored", reason });
+
+const taskLink = (taskId: string) => `https://app.clickup.com/t/${taskId}`;
+
+// An older setup: every event of one list, while it is the team's default list.
+async function readFromList(
+  webhook: TrackerWebhook,
+  event: TrackerEvent,
+  deps: AnnounceTrackerEventDeps,
+): Promise<Readable | Ignored> {
+  const settings = await deps.trackerSettingsRepo.get(webhook.teamId);
+  if (settings?.listId !== webhook.listId) return ignored("other-list");
+
+  // Without the admin's connection the notice still goes out, with no name.
+  let task: TrackerNoticeTask = { name: null, location: settings.listName, url: taskLink(event.taskId) };
+  try {
+    const read = await deps.tracker.getTask(webhook.adminTelegramUserId, event.taskId);
+    if (read.listId !== webhook.listId) return ignored("other-list");
+    task = { ...task, name: read.name, url: read.url };
+  } catch (err) {
+    if (!isExpected(err)) throw err;
+  }
+  return { changes: event.changes, task };
+}
+
+const location = (folder: string | null, list: string) => (folder === null ? list : `${folder} / ${list}`);
+
+// "folder / list" of a followed list, or null when it is not followed.
+async function findFollowed(
+  adminTelegramUserId: number,
+  listId: string,
+  entries: FollowedEntry[],
+  deps: AnnounceTrackerEventDeps,
+): Promise<string | null> {
+  if (entries.some((e) => e.kind === "excluded" && e.id === listId)) return null;
+  const list = entries.find((e) => e.kind === "list" && e.id === listId);
+  if (list) return location(list.folderName, list.name);
+
+  // A followed folder covers the lists it holds now, however new they are.
+  const followed = entries.filter((e) => e.kind === "folder");
+  for (const spaceId of new Set(followed.map((e) => e.parentId))) {
+    if (spaceId === null) continue;
+    for (const folder of await deps.tracker.listFolders(adminTelegramUserId, spaceId)) {
+      if (!followed.some((e) => e.id === folder.id)) continue;
+      const found = folder.lists.find((l) => l.id === listId);
+      if (found) return location(folder.name, found.name);
+    }
+  }
+  return null;
+}
+
+// Only what the team selected. Nothing is kept of the rest, and without the
+// admin's connection no task can be placed in a list, so it is dropped too.
+async function readFromSelection(
+  webhook: TrackerWebhook,
+  event: TrackerEvent,
+  deps: AnnounceTrackerEventDeps,
+): Promise<Readable | Ignored> {
+  const entries = await deps.trackerSelectionRepo.get(webhook.teamId, webhook.workspaceId);
+  const changes = event.changes.filter((c) => entries.some((e) => e.kind === "event" && e.id === c.kind));
+  if (changes.length === 0 || !entries.some((e) => e.kind === "folder" || e.kind === "list")) {
+    return ignored("not-followed");
+  }
+  try {
+    const read = await deps.tracker.getTask(webhook.adminTelegramUserId, event.taskId);
+    const where = await findFollowed(webhook.adminTelegramUserId, read.listId, entries, deps);
+    if (where === null) return ignored("not-followed");
+    return { changes, task: { name: read.name, location: where, url: read.url } };
+  } catch (err) {
+    if (!isExpected(err)) throw err;
+    return ignored("unreadable");
+  }
+}
+
+// The webhook must already be authenticated. A task is announced only while its
+// list is followed.
 export async function announceTrackerEvent(
   webhook: TrackerWebhook,
   event: TrackerEvent,
@@ -106,29 +190,16 @@ export async function announceTrackerEvent(
 ): Promise<AnnounceTrackerEventResult> {
   if (event.changes.length === 0) return { kind: "handled", announced: 0 };
 
-  const settings = await deps.trackerSettingsRepo.get(webhook.teamId);
-  if (settings?.listId !== webhook.listId) return { kind: "ignored", reason: "other-list" };
-
-  // Without the admin's connection the notice still goes out, with no name.
-  let task: TrackerNoticeTask = {
-    name: null,
-    location: settings.listName,
-    url: `https://app.clickup.com/t/${event.taskId}`,
-  };
-  try {
-    const read = await deps.tracker.getTask(webhook.adminTelegramUserId, event.taskId);
-    if (read.listId !== webhook.listId) return { kind: "ignored", reason: "other-list" };
-    task = { ...task, name: read.name, url: read.url };
-  } catch (err) {
-    if (!isExpected(err)) throw err;
-  }
+  const read = await (webhook.listId ? readFromList : readFromSelection)(webhook, event, deps);
+  if ("kind" in read) return read;
+  const { changes, task } = read;
 
   const team = await deps.teamRepo.get(webhook.teamId);
   if (!team) throw new NotFoundError("Team not found for a webhook");
 
-  const telegramIds = await findTelegramIds(webhook.teamId, event.changes, deps);
+  const telegramIds = await findTelegramIds(webhook.teamId, changes, deps);
   let announced = 0;
-  for (const change of event.changes) {
+  for (const change of changes) {
     // Claimed before sending: a redelivery never announces twice.
     if (!(await deps.trackerWebhookRepo.claimEvent(webhook.webhookId, change.historyItemId, deps.clock.now()))) {
       continue;

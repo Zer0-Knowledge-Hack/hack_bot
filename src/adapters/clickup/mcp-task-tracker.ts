@@ -22,6 +22,8 @@ type Tool =
   | "get_current_user"
   | "list_workspaces"
   | "list_lists"
+  | "list_spaces"
+  | "list_folders"
   | "search_tasks"
   | "create_task"
   | "create_webhook"
@@ -133,6 +135,24 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
         folder?: string;
       }>;
       return lists.map((l) => ({ id: String(l.id), name: l.name, space: l.space, folder: l.folder ?? null }));
+    },
+
+    async listSpaces(telegramUserId, workspaceId) {
+      const spaces = (await call(telegramUserId, "list_spaces", { workspaceId })) as Array<{ id: string; name: string }>;
+      return spaces.map((s) => ({ id: String(s.id), name: s.name }));
+    },
+
+    async listFolders(telegramUserId, spaceId) {
+      const folders = (await call(telegramUserId, "list_folders", { spaceId })) as Array<{
+        id: string;
+        name: string;
+        lists?: Array<{ id: string; name: string }>;
+      }>;
+      return folders.map((f) => ({
+        id: String(f.id),
+        name: f.name,
+        lists: (f.lists ?? []).map((l) => ({ id: String(l.id), name: l.name })),
+      }));
     },
 
     async listOpenTasks(telegramUserId, { workspaceId, assigneeId }) {

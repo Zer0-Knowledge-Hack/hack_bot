@@ -18,6 +18,8 @@ describe("migrations/0001_init.sql", () => {
       "clickup_clients",
       // clickup_connections: migrations/0007_clickup_oauth.sql
       "clickup_connections",
+      // clickup_follows: migrations/0013_clickup_follows.sql
+      "clickup_follows",
       "clickup_pending",
       // clickup_team_settings: migrations/0009_clickup_team_settings.sql
       "clickup_team_settings",

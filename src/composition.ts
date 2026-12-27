@@ -27,6 +27,7 @@ import { createSafeLogger } from "./adapters/log/safe-logger";
 import { createClickUpAccessTokens } from "./adapters/clickup/access-tokens";
 import { createClickUpAccounts } from "./adapters/clickup/accounts";
 import { createD1ClickUpConnectRepo } from "./adapters/d1/clickup-connect-repo";
+import { createD1TrackerSelectionRepo } from "./adapters/d1/clickup-selection-repo";
 import { createD1TrackerSettingsRepo } from "./adapters/d1/clickup-settings-repo";
 import { createD1TrackerWebhookRepo } from "./adapters/d1/clickup-webhook-repo";
 import type { AnnounceTrackerEventDeps } from "./domain/usecases/announce-tracker-event";
@@ -147,6 +148,7 @@ export function buildClickUpNotifier(
     tracker: clickUp.webhooks.api,
     trackerWebhookRepo: clickUp.webhooks.repo,
     trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
+    trackerSelectionRepo: createD1TrackerSelectionRepo(env.DB),
     trackerIdentityRepo: createD1TrackerIdentityRepo(env.DB),
     teamRepo: createD1TeamRepo(env.DB, idGen, clock),
     alertSender: createTelegramAlertSender(new Api(env.BOT_TOKEN)),

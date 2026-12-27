@@ -7,9 +7,12 @@ export interface TrackerPerson {
   name: string;
 }
 
+export const TRACKER_EVENT_KINDS = ["created", "assigned", "commented", "review", "completed"] as const;
+export type TrackerEventKind = (typeof TRACKER_EVENT_KINDS)[number];
+
 export interface TrackerChange {
   historyItemId: string;
-  kind: "created" | "assigned" | "commented" | "review" | "completed";
+  kind: TrackerEventKind;
   actor: string;
   assignee?: string;
   // Who has to act: the new assignee, or those a comment names or is assigned to.
