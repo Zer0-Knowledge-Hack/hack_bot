@@ -26,4 +26,4 @@ Depends on clickup-mcp#43 (webhooks without `listId`); existing setups keep work
 - Design: selection in a new table; `clickup_webhooks.list_id = ''` marks a Workspace webhook. The previous Worker ignores such a row because no default list is empty.
 - `get_task` returns no folder, so lists under a selected folder are resolved with `list_folders`.
 - Native review approved after two bounded corrections (passing tracker failures; one unreadable space). Issue verifier: PASS 10/10.
-- Open advisories: the done button does not check an existing webhook or the admin connection; menu and events make uncached ClickUp calls.
+- Done now checks, reactivates or replaces the webhook; folder and list reads are cached for 60 s. Each announced event still needs one task read.

@@ -9,6 +9,7 @@ import type { TeamId } from "../../domain/ids";
 import type {
   FollowedEntry,
   TaskTracker,
+  TrackerCache,
   TrackerFolder,
   TrackerList,
   TrackerSelectionRepo,
@@ -17,6 +18,7 @@ import type {
   TrackerWebhooks,
 } from "../../domain/ports";
 import { joinLinesWithinLimit } from "../../domain/text-limit";
+import { cached, cachedFolders } from "../../domain/tracker-cache";
 import { resolveTeamWorkspace } from "../../domain/usecases/list-my-tasks";
 import type { ClickUpCommandDeps } from "./clickup-commands";
 import { formatMyTasks } from "./clickup-format";
@@ -58,17 +60,25 @@ interface Screen {
 const label = (checked: boolean, icon: string, name: string) =>
   `${checked ? "✅" : "⬜"} ${icon} ${Array.from(name).slice(0, LABEL_MAX).join("")}`;
 
-async function loadTree(tracker: TaskTracker, userId: number, workspaceId: string): Promise<Tree> {
-  const spaces = await tracker.listSpaces(userId, workspaceId);
+async function loadTree(
+  tracker: TaskTracker,
+  cache: TrackerCache | undefined,
+  userId: number,
+  workspaceId: string,
+  fresh = false,
+): Promise<Tree> {
+  const at = `${userId}:${workspaceId}`;
+  const spaces = await cached(cache, `spaces:${at}`, () => tracker.listSpaces(userId, workspaceId), fresh);
   const folders: FolderItem[] = [];
   // One space at a time, to spare the tracker's rate limit.
   for (const space of spaces) {
-    for (const folder of await tracker.listFolders(userId, space.id)) {
+    for (const folder of await cachedFolders(tracker, cache, userId, space.id, fresh)) {
       const name = spaces.length > 1 ? `${space.name} / ${folder.name}` : folder.name;
       folders.push({ ...folder, spaceId: space.id, label: name });
     }
   }
-  const lists = (await tracker.listTaskLists(userId, workspaceId)).filter((list) => list.folder === null);
+  const all = await cached(cache, `lists:${at}`, () => tracker.listTaskLists(userId, workspaceId), fresh);
+  const lists = all.filter((list) => list.folder === null);
   return { folders, lists };
 }
 
@@ -182,8 +192,32 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
     }
   }
 
-  // Keeps the Workspace webhook in place, creating it the first time. False
-  // when ClickUp did not create it; whatever was there before stays.
+  // Logs why ClickUp did not do it and tells the admin.
+  async function explainFailure(ctx: Context, teamId: TeamId, event: string, err: unknown): Promise<void> {
+    if (err instanceof TrackerWebhookRefusedError) {
+      deps.logger.log({ event, outcome: "refused", errorCode: err.name, reason: err.reason, teamId });
+      await ctx.reply(err.reason === "role" ? clickupCopy.notifyRoleRequired : clickupCopy.notifyEndpointRefused);
+      return;
+    }
+    if (!(err instanceof TrackerUnavailableError || err instanceof TrackerWriteUncertainError)) throw err;
+    deps.logger.log({ event, outcome: "error", errorCode: err.name, ...gate.failureReason(err), teamId });
+    await ctx.reply(clickupCopy.notifyFailed);
+  }
+
+  // True when the person's own webhook list still holds it, reactivated if
+  // ClickUp had stopped calling it. Listing also checks their ClickUp role.
+  async function isAlive(api: TrackerWebhooks, userId: number, webhook: TrackerWebhook): Promise<boolean> {
+    const { workspaceId, webhookId } = webhook;
+    const found = (await api.listWebhooks(userId, workspaceId)).find((w) => w.id === webhookId);
+    if (!found) return false;
+    if (found.status !== null && found.status !== "active") {
+      await api.reactivateWebhook(userId, { workspaceId, webhookId });
+    }
+    return true;
+  }
+
+  // Keeps a working Workspace webhook in place, else creates one. False when
+  // ClickUp did not confirm either; whatever was there before stays.
   async function ensureWebhook(
     ctx: Context,
     context: { teamId: TeamId; userId: number; workspaceId: string; threadId: number },
@@ -194,27 +228,23 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
     const current = previous && previous.listId === "" && previous.workspaceId === workspaceId ? previous : null;
     const kept = current && (await webhooks.repo.readSecret(current));
     if (current && kept) {
-      await webhooks.repo.save({ ...current, threadId, adminTelegramUserId: userId }, kept, deps.clock.now());
-      return true;
+      let alive: boolean;
+      try {
+        alive = await isAlive(webhooks.api, userId, current);
+      } catch (err) {
+        await explainFailure(ctx, teamId, "clickup-check-webhook", err);
+        return false;
+      }
+      if (alive) {
+        await webhooks.repo.save({ ...current, threadId, adminTelegramUserId: userId }, kept, deps.clock.now());
+        return true;
+      }
     }
     let created: { id: string; secret: string };
     try {
       created = await webhooks.api.createWebhook(userId, { workspaceId, endpoint: webhooks.endpoint });
     } catch (err) {
-      if (err instanceof TrackerWebhookRefusedError) {
-        deps.logger.log({ event: "clickup-create-webhook", outcome: "refused", errorCode: err.name, reason: err.reason, teamId });
-        await ctx.reply(err.reason === "role" ? clickupCopy.notifyRoleRequired : clickupCopy.notifyEndpointRefused);
-        return false;
-      }
-      if (!(err instanceof TrackerUnavailableError || err instanceof TrackerWriteUncertainError)) throw err;
-      deps.logger.log({
-        event: "clickup-create-webhook",
-        outcome: "error",
-        errorCode: err.name,
-        ...gate.failureReason(err),
-        teamId,
-      });
-      await ctx.reply(clickupCopy.notifyFailed);
+      await explainFailure(ctx, teamId, "clickup-create-webhook", err);
       return false;
     }
     if (previous) {
@@ -278,7 +308,8 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
       "clickup-notify",
       (text) => ctx.reply(text),
       async ({ tracker, selection, teamId, userId, workspaceId }) => {
-        const tree = await loadTree(tracker, userId, workspaceId);
+        // Reopening the menu shows what ClickUp has now.
+        const tree = await loadTree(tracker, deps.trackerCache, userId, workspaceId, true);
         const webhook = await deps.trackerWebhooks!.repo.findByTeam(teamId);
         if (webhook?.listId && webhook.workspaceId === workspaceId) {
           await seedFromOlderSetup(webhook, tree, selection);
@@ -317,9 +348,9 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
       const entries = () => selection.get(teamId, workspaceId);
       const [, action = "", ...args] = ctx.callbackQuery.data.split(":");
       const root = async (page: number) =>
-        show(rootScreen(await loadTree(tracker, userId, workspaceId), await entries(), page));
+        show(rootScreen(await loadTree(tracker, deps.trackerCache, userId, workspaceId), await entries(), page));
       const findFolder = async (spaceId: string, folderId: string) =>
-        (await tracker.listFolders(userId, spaceId)).find((folder) => folder.id === folderId);
+        (await cachedFolders(tracker, deps.trackerCache, userId, spaceId)).find((folder) => folder.id === folderId);
       // Following a list on its own also forgets that it was once left out of a
       // folder, which it may since have been moved out of.
       const setList = async (list: { id: string; name: string }, folderName: string | null, on: boolean) => {
@@ -357,14 +388,14 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
       }
       if (action === "L") {
         const [listId, on, page] = args;
-        const tree = await loadTree(tracker, userId, workspaceId);
+        const tree = await loadTree(tracker, deps.trackerCache, userId, workspaceId);
         const list = tree.lists.find((l) => l.id === listId);
         if (list) await setList(list, null, on === "1");
         return show(rootScreen(tree, await entries(), Number(page)));
       }
       if (action === "F") {
         const [spaceId = "", folderId = "", on, page] = args;
-        const tree = await loadTree(tracker, userId, workspaceId);
+        const tree = await loadTree(tracker, deps.trackerCache, userId, workspaceId);
         const folder = tree.folders.find((f) => f.id === folderId);
         if (folder) await setFolder(folder, spaceId, on === "1");
         return show(rootScreen(tree, await entries(), Number(page)));

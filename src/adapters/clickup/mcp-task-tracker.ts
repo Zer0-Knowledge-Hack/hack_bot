@@ -27,6 +27,8 @@ type Tool =
   | "search_tasks"
   | "create_task"
   | "create_webhook"
+  | "list_webhooks"
+  | "update_webhook"
   | "delete_webhook"
   | "get_task";
 
@@ -52,7 +54,7 @@ function toDomainError(message: string, write: boolean, tool: Tool): Error {
   }
   if (message.startsWith("ClickUp 429")) return new TrackerRateLimitedError("Rate limited");
   const reason = toReason(message);
-  if (tool === "create_webhook") {
+  if (tool === "create_webhook" || tool === "list_webhooks" || tool === "update_webhook") {
     if (message.startsWith("The endpoint is not an allowed destination")) return new TrackerWebhookRefusedError("endpoint");
     if (reason === "role") return new TrackerWebhookRefusedError("role");
   }
@@ -196,6 +198,18 @@ export function createClickUpTaskTracker(options: ClickUpTaskTrackerOptions): Ta
 
     async deleteWebhook(telegramUserId, webhook) {
       await call(telegramUserId, "delete_webhook", { ...webhook }, true);
+    },
+
+    async listWebhooks(telegramUserId, workspaceId) {
+      const webhooks = (await call(telegramUserId, "list_webhooks", { workspaceId })) as Array<{
+        id: string;
+        status?: string;
+      }>;
+      return webhooks.map((w) => ({ id: String(w.id), status: w.status ?? null }));
+    },
+
+    async reactivateWebhook(telegramUserId, webhook) {
+      await call(telegramUserId, "update_webhook", { ...webhook, reactivate: true }, true);
     },
 
     async getTask(telegramUserId, taskId) {

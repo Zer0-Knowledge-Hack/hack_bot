@@ -14,6 +14,8 @@ import type {
   TaskTracker,
   FollowedEntry,
   TeamRepo,
+  TrackerCache,
+  TrackerFolder,
   TrackerIdentityRepo,
   TrackerSelectionRepo,
   TrackerSettingsRepo,
@@ -21,10 +23,12 @@ import type {
   TrackerWebhookRepo,
   TrackerWebhooks,
 } from "../ports";
+import { cachedFolders } from "../tracker-cache";
 
 export interface AnnounceTrackerEventDeps {
   tracker: TrackerWebhooks & Pick<TaskTracker, "currentUser" | "listFolders">;
   trackerSelectionRepo: TrackerSelectionRepo;
+  trackerCache?: TrackerCache;
   trackerIdentityRepo: TrackerIdentityRepo;
   trackerWebhookRepo: TrackerWebhookRepo;
   trackerSettingsRepo: TrackerSettingsRepo;
@@ -144,6 +148,23 @@ async function readFromList(
 
 const location = (folder: string | null, list: string) => (folder === null ? list : `${folder} / ${list}`);
 
+// The folders of a space, read again when the cached ones do not hold the list:
+// it may be new. One already known to be elsewhere is not read twice.
+async function foldersWith(
+  userId: number,
+  spaceId: string,
+  listId: string,
+  deps: AnnounceTrackerEventDeps,
+): Promise<TrackerFolder[]> {
+  const holds = (folders: TrackerFolder[]) => folders.some((f) => f.lists.some((l) => l.id === listId));
+  const elsewhere = `elsewhere:${userId}:${spaceId}:${listId}`;
+  const known = await cachedFolders(deps.tracker, deps.trackerCache, userId, spaceId);
+  if (holds(known) || deps.trackerCache?.get(elsewhere)) return known;
+  const fresh = await cachedFolders(deps.tracker, deps.trackerCache, userId, spaceId, true);
+  if (!holds(fresh)) deps.trackerCache?.set(elsewhere, true);
+  return fresh;
+}
+
 // "folder / list" of a followed list, or null when it is not followed.
 async function findFollowed(
   adminTelegramUserId: number,
@@ -162,7 +183,8 @@ async function findFollowed(
   for (const spaceId of new Set(followed.map((e) => e.parentId))) {
     if (spaceId === null) continue;
     try {
-      for (const folder of await deps.tracker.listFolders(adminTelegramUserId, spaceId)) {
+      const folders = await foldersWith(adminTelegramUserId, spaceId, listId, deps);
+      for (const folder of folders) {
         if (!followed.some((e) => e.id === folder.id)) continue;
         const found = folder.lists.find((l) => l.id === listId);
         if (found) return location(folder.name, found.name);

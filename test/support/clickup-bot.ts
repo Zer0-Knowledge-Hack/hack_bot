@@ -8,6 +8,7 @@ import type {
   TaskTracker,
   FollowedEntry,
   TrackerAccounts,
+  TrackerCache,
   TrackerSelectionRepo,
   TrackerSettings,
   TrackerSettingsRepo,
@@ -47,6 +48,8 @@ function traced<T extends object>(target: T): T & { seen: unknown[][] } {
 export function fakeTaskTracker(overrides: Partial<TaskTracker & TrackerWebhooks> = {}) {
   return traced<TaskTracker & TrackerWebhooks>({
     createWebhook: async () => ({ id: "wh-1", secret: "s3cret" }),
+    listWebhooks: async () => [{ id: "wh-1", status: "active" }],
+    reactivateWebhook: async () => {},
     deleteWebhook: async () => {},
     getTask: async () => ({ name: "Ship", url: "https://app.clickup.com/t/a", listId: "5" }),
     currentUser: async () => ({ id: 7, username: "ana" }),
@@ -119,6 +122,7 @@ export async function makeClickUpBot(
     accounts?: TrackerAccounts;
     configured?: boolean;
     role?: "admin" | "member";
+    cache?: TrackerCache;
   } = {},
 ) {
   const bot = new Bot("000000000:TEST-TOKEN-NOT-REAL", {
@@ -174,6 +178,7 @@ export async function makeClickUpBot(
     chatPublisher,
     trackerSettingsRepo,
     trackerSelectionRepo,
+    trackerCache: options.cache,
     clock: fakeClock(),
     logger: createSafeLogger(),
     resolveTeam: async () => TEAM,

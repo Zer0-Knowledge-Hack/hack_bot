@@ -55,7 +55,7 @@ A notice has one item per line: task, folder and list, who did it, who it is for
 
 A setup made before the menu keeps announcing its one list until the admin opens the menu and presses **Listo**.
 
-`/clickup_notify_off` turns the notices off and keeps the selection. Run it and then `/clickup_notify` again if the webhook was removed or suspended in ClickUp.
+`/clickup_notify_off` turns the notices off and keeps the selection. Pressing **Listo** again checks the webhook with that admin's connection: a suspended one is reactivated, and a missing one (or one another admin created) is replaced. Folders and lists are cached for a minute, so a list moved between folders may take that long to be noticed; each announced event still reads its task, which counts against ClickUp's per-minute limit.
 
 ## HTTP Endpoints
 

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { clickupCopy } from "../../../src/adapters/telegram/copy";
 import { TrackerUnavailableError, TrackerWebhookRefusedError } from "../../../src/domain/errors";
+import type { TrackerCache } from "../../../src/domain/ports";
+import { createTtlCache } from "../../../src/domain/tracker-cache";
+import { fakeClock } from "../../fakes";
 import { fakeTaskTracker, makeClickUpBot, TEAM } from "../../support/clickup-bot";
 
 const ENDPOINT = "https://bot.example/clickup/webhook";
@@ -15,14 +18,14 @@ const LISTS = [
 const trackerWith = (overrides: Parameters<typeof fakeTaskTracker>[0] = {}) =>
   fakeTaskTracker({ listFolders: async () => FOLDERS, listTaskLists: async () => LISTS, ...overrides });
 
-async function setup(role: "admin" | "member" = "admin", tracker = trackerWith()) {
-  const bot = await makeClickUpBot({ role, tracker });
+async function setup(role: "admin" | "member" = "admin", tracker = trackerWith(), cache?: TrackerCache) {
+  const bot = await makeClickUpBot({ role, tracker, cache });
   await bot.trackerSettingsRepo.setWorkspace(TEAM, "9", 0);
   return { ...bot, tracker };
 }
 
-async function open(tracker = trackerWith()) {
-  const bot = await setup("admin", tracker);
+async function open(tracker = trackerWith(), cache?: TrackerCache) {
+  const bot = await setup("admin", tracker, cache);
   await bot.send("/clickup_notify", "topic");
   return bot;
 }
@@ -130,6 +133,55 @@ describe("/clickup_notify", () => {
     await bot.tap("Listo");
     expect(called(bot.tracker, "createWebhook")).toHaveLength(1);
     expect(called(bot.tracker, "deleteWebhook")).toEqual([]);
+  });
+
+  it("checks on done that the webhook still works", async () => {
+    let webhooks = [{ id: "wh-1", status: "suspended" }];
+    let created = 0;
+    const bot = await chosen(
+      trackerWith({
+        createWebhook: async () => ({ id: `wh-${(created += 1)}`, secret: "s" }),
+        listWebhooks: async () => webhooks,
+      }),
+    );
+    await bot.tap("Listo");
+    await bot.tap("Listo");
+    expect(called(bot.tracker, "reactivateWebhook")).toEqual([["reactivateWebhook", 42, { workspaceId: "9", webhookId: "wh-1" }]]);
+    expect(created).toBe(1);
+
+    // Gone from ClickUp, or made by another person: a new one takes its place.
+    webhooks = [];
+    await bot.tap("Listo");
+    expect((await bot.trackerWebhookRepo.findByTeam(TEAM))?.webhookId).toBe("wh-2");
+  });
+
+  it("does not confirm a webhook it cannot check", async () => {
+    let refuse = false;
+    const bot = await chosen(
+      trackerWith({
+        listWebhooks: async () => {
+          if (refuse) throw new TrackerWebhookRefusedError("role");
+          return [];
+        },
+      }),
+    );
+    await bot.tap("Listo");
+    refuse = true;
+    await bot.tap("Listo");
+    expect(bot.replies.at(-1)?.text).toBe(clickupCopy.notifyRoleRequired);
+  });
+
+  it("reads folders and lists once while the menu is in use, and again when reopened", async () => {
+    const bot = await open(trackerWith(), createTtlCache(fakeClock(), 60_000));
+    await bot.tap("Web");
+    await bot.tap("›");
+    await bot.tap("Old");
+    await bot.tap("Volver");
+    await bot.tap("Backlog");
+    expect(called(bot.tracker, "listFolders")).toHaveLength(1);
+    expect(called(bot.tracker, "listTaskLists")).toHaveLength(1);
+    await bot.send("/clickup_notify", "topic");
+    expect(called(bot.tracker, "listFolders")).toHaveLength(2);
   });
 
   it("asks for a list and an event type before turning on", async () => {

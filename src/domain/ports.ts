@@ -542,6 +542,13 @@ export interface TrackerSelectionRepo {
   set(teamId: TeamId, workspaceId: string, entry: Pick<FollowedEntry, "kind" | "id"> & Partial<FollowedEntry>, on: boolean): Promise<void>;
 }
 
+// A short-lived cache of what was read from the tracker.
+export interface TrackerCache {
+  get<T>(key: string): T | undefined;
+  set(key: string, value: unknown): void;
+  clear(): void;
+}
+
 // Task events pushed by the tracker (issue #65). Same identity rule as
 // TaskTracker; kept apart so only notifications see these operations.
 export interface TrackerWebhooks {
@@ -551,6 +558,9 @@ export interface TrackerWebhooks {
     webhook: { workspaceId: string; endpoint: string },
   ): Promise<{ id: string; secret: string }>;
   deleteWebhook(telegramUserId: number, webhook: { workspaceId: string; webhookId: string }): Promise<void>;
+  // Only the webhooks the person created. `status` is the tracker's health.
+  listWebhooks(telegramUserId: number, workspaceId: string): Promise<Array<{ id: string; status: string | null }>>;
+  reactivateWebhook(telegramUserId: number, webhook: { workspaceId: string; webhookId: string }): Promise<void>;
   getTask(telegramUserId: number, taskId: string): Promise<{ name: string; url: string; listId: string }>;
 }
 

@@ -137,6 +137,24 @@ describe("ClickUp MCP task tracker", () => {
     ]);
   });
 
+  it("lists and reactivates webhooks, and tells when the role is missing", async () => {
+    const { tracker, server } = make(({ tool }) => ({
+      result: tool === "list_webhooks" ? [{ id: "wh", status: "suspended" }, { id: "old" }] : { id: "wh" },
+    }));
+    await expect(tracker.listWebhooks(1, "9")).resolves.toEqual([
+      { id: "wh", status: "suspended" },
+      { id: "old", status: null },
+    ]);
+    await tracker.reactivateWebhook(1, { workspaceId: "9", webhookId: "wh" });
+    expect(server.calls.map(({ tool, args }) => [tool, args])).toEqual([
+      ["list_webhooks", { workspaceId: "9" }],
+      ["update_webhook", { workspaceId: "9", webhookId: "wh", reactivate: true }],
+    ]);
+    await expect(failing("Only Workspace owners and admins can use this tool.").listWebhooks(1, "9")).rejects.toMatchObject({
+      reason: "role",
+    });
+  });
+
   it("tells why the server refused a webhook", async () => {
     const hook = { workspaceId: "9", listId: "5", endpoint: "https://bot.example/clickup/webhook" };
     const refusal = (error: string) => failing(error).createWebhook(1, hook).catch((err: unknown) => err);

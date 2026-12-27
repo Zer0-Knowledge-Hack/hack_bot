@@ -5,7 +5,7 @@ import { parseKeyRing } from "../../src/adapters/crypto/key-ring";
 import { createD1TrackerSelectionRepo } from "../../src/adapters/d1/clickup-selection-repo";
 import { createD1TrackerSettingsRepo } from "../../src/adapters/d1/clickup-settings-repo";
 import { createD1TrackerWebhookRepo } from "../../src/adapters/d1/clickup-webhook-repo";
-import { buildClickUp } from "../../src/composition";
+import { buildClickUp, trackerCache } from "../../src/composition";
 import { asTeamId } from "../../src/domain/ids";
 import type { FollowedEntry } from "../../src/domain/ports";
 import type { Env } from "../../src/env";
@@ -367,6 +367,8 @@ describe("POST /clickup/webhook for a followed selection", () => {
     }
   });
 
+  beforeEach(() => trackerCache.clear());
+
   // The folder holds lists 31 (also one created after the selection) and 32.
   const services = (listId: string) =>
     stubServices((call) =>
@@ -390,6 +392,34 @@ describe("POST /clickup/webhook for a followed selection", () => {
       notice("🆕 Nueva tarea", "📌 Ship", "📁 Web / Sprint", "👤 De: Ana"),
     ]);
     expect(inFolder.mcp.calls.at(-1)).toMatchObject({ tool: "list_folders", args: { spaceId: "20" } });
+  });
+
+  it("reads the followed folders once for many events, and again for a list it has not seen", async () => {
+    const calls: string[] = [];
+    let lists = [{ id: "31", name: "Sprint" }];
+    let listId = "31";
+    const { posts } = stubServices(({ tool }) => {
+      calls.push(tool);
+      return tool === "list_folders"
+        ? { result: [{ id: "30", name: "Web", lists }] }
+        : { result: { name: "Ship", url: LINK, listId } };
+    });
+    const folderReads = () => calls.filter((tool) => tool === "list_folders").length;
+    await deliver(created("c-1"));
+    await deliver(created("c-2"));
+    expect(folderReads()).toBe(1);
+
+    lists = [...lists, { id: "33", name: "Fresh" }];
+    listId = "33";
+    await deliver(created("c-3"));
+    expect(folderReads()).toBe(2);
+    expect(posts.at(-1)?.text).toContain("Web / Fresh");
+
+    listId = "99";
+    await deliver(created("c-4"));
+    await deliver(created("c-5"));
+    expect(folderReads()).toBe(3);
+    expect(posts).toHaveLength(3);
   });
 
   it("drops an excluded or unfollowed list without posting or storing it", async () => {
@@ -447,6 +477,7 @@ describe("POST /clickup/webhook while ClickUp fails", () => {
   });
 
   it("keeps announcing a followed folder when another followed space cannot be read", async () => {
+    trackerCache.clear();
     for (const [id, spaceId] of [["29", "19"], ["30", "20"]] as const) {
       const folder = { kind: "folder", id, parentId: spaceId } as const;
       await createD1TrackerSelectionRepo(env.DB).set(failTeam, "9", folder, true);

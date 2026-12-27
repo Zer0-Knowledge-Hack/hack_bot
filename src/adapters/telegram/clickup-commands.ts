@@ -22,6 +22,7 @@ import type {
   RepoTopicLinkRepo,
   TaskTracker,
   TrackerAccounts,
+  TrackerCache,
   TrackerSelectionRepo,
   TrackerSettingsRepo,
   TrackerWebhookRepo,
@@ -48,6 +49,7 @@ export interface ClickUpCommandDeps {
   trackerSettingsRepo?: TrackerSettingsRepo;
   // What each team follows in the notifications.
   trackerSelectionRepo?: TrackerSelectionRepo;
+  trackerCache?: TrackerCache;
   // Notifications: the webhook tools, their store and this bot's endpoint.
   trackerWebhooks?: { api: TrackerWebhooks; repo: TrackerWebhookRepo; endpoint: string };
   memberRepo: MemberRepo;
