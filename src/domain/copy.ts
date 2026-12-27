@@ -112,9 +112,13 @@ export const githubCopy = {
 export const TRACKER_NOTICE_HEADERS = {
   created: (actor: string, _assignee: string) => `🆕 ${actor} creó una tarea`,
   assigned: (actor: string, assignee: string) => `👤 ${actor} asignó una tarea a ${assignee}`,
+  commented: (actor: string, _assignee: string) => `💬 ${actor} comentó en una tarea`,
   review: (actor: string, _assignee: string) => `👀 ${actor} envió una tarea a revisión`,
   completed: (actor: string, _assignee: string) => `✅ ${actor} completó una tarea`,
 };
+
+// Introduces the people a comment is for.
+export const TRACKER_NOTICE_RECIPIENTS = "Para:";
 
 export function formatShortDate(timestampMs: number): string {
   const d = new Date(timestampMs);

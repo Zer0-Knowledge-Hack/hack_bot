@@ -1,3 +1,4 @@
+import type { TextSpan } from "./clickup";
 import type {
   AnalysisJobMessage,
   AuditDraft,
@@ -192,7 +193,7 @@ export interface AlertSender {
   // routeGithubEvent can distinguish "delivered" from "send failed" and
   // return the "send-failed" outcome instead of a 500 (design.md "GitHub
   // route status policy").
-  send(chatId: number, threadId: number, text: string): Promise<void>;
+  send(chatId: number, threadId: number, text: string, spans?: TextSpan[]): Promise<void>;
 }
 
 // --- Hackathon analysis ports (design.md "Interfaces / Contracts") ---
@@ -543,6 +544,13 @@ export interface TrackerWebhookRepo {
   remove(teamId: TeamId): Promise<void>;
   // False when this change was already claimed.
   claimEvent(webhookId: string, historyItemId: string, now: number): Promise<boolean>;
+}
+
+// Which tracker user each connected member of a team is. `trackerUserId` is
+// null until learned.
+export interface TrackerIdentityRepo {
+  listConnected(teamId: TeamId): Promise<Array<{ telegramUserId: number; trackerUserId: number | null }>>;
+  saveTrackerUserId(telegramUserId: number, trackerUserId: number): Promise<void>;
 }
 
 // Per-team task tracker configuration. The default list belongs to the chosen

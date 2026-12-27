@@ -16,7 +16,7 @@ import type { TaskTracker, TrackerWebhooks } from "../../domain/ports";
 const TIMEOUT_MS = 20_000;
 
 // The only events the bot can announce.
-const WEBHOOK_EVENTS = ["taskCreated", "taskAssigneeUpdated", "taskStatusUpdated"];
+const WEBHOOK_EVENTS = ["taskCreated", "taskAssigneeUpdated", "taskStatusUpdated", "taskCommentPosted"];
 
 type Tool =
   | "get_current_user"

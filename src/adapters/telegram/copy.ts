@@ -247,7 +247,7 @@ export const clickupCopy = {
   confirmPrivate: (summary: string) => `¿Confirmas ${summary}?`,
   notifyTopic: "Ejecuta este comando dentro de un tema del grupo.",
   notifyOn: (list: string) =>
-    `Avisaré en este tema las tareas creadas, asignadas, enviadas a revisión o completadas en la lista ${list}. Los nombres se leen con tu conexión: el grupo los verá aunque alguien no tenga acceso a la lista en ClickUp. Para apagarlo usa /clickup_notify_off.`,
+    `Avisaré en este tema las tareas creadas, asignadas, comentadas, enviadas a revisión o completadas en la lista ${list}. Los nombres se leen con tu conexión, y los avisos incluyen extractos de los comentarios: el grupo verá ambos aunque alguien no tenga acceso a la lista en ClickUp. Para apagarlo usa /clickup_notify_off.`,
   notifyFailed: "No pude activar los avisos. Inténtalo de nuevo más tarde.",
   notifyRoleRequired:
     "No pude activar los avisos. Debes ser propietario o administrador del espacio de trabajo en ClickUp.",

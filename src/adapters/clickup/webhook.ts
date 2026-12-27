@@ -1,7 +1,7 @@
 // Inbound ClickUp webhooks: signature check and the mapping of the payload to
 // the changes the bot announces. Every other change is dropped here.
 
-import type { TrackerChange, TrackerEvent } from "../../domain/clickup";
+import type { TrackerChange, TrackerEvent, TrackerPerson } from "../../domain/clickup";
 import { timingSafeCompare } from "../crypto/timing-safe-compare";
 
 const SIGNATURE_PATTERN = /^[0-9a-f]{64}$/;
@@ -30,8 +30,37 @@ interface HistoryItem {
   id?: unknown;
   field?: unknown;
   user?: { username?: unknown } | null;
+  comment?: { comment?: unknown; text_content?: unknown; assignee?: unknown } | null;
   before?: { status?: unknown } | null;
-  after?: { username?: unknown; status?: unknown; type?: unknown } | null;
+  after?: { id?: unknown; username?: unknown; status?: unknown; type?: unknown } | null;
+}
+
+function toPerson(value: unknown, fallback?: unknown): TrackerPerson | null {
+  const { id, username } = (value ?? {}) as { id?: unknown; username?: unknown };
+  const name = typeof username === "string" ? username : fallback;
+  return typeof id === "number" && typeof name === "string" ? { id, name } : null;
+}
+
+// The comment's text, and who it mentions or is assigned to, each once.
+function readComment(comment: NonNullable<HistoryItem["comment"]>): { comment: string; people: TrackerPerson[] } {
+  const segments = (Array.isArray(comment.comment) ? comment.comment : []).filter(
+    (segment): segment is { type?: unknown; text?: unknown; user?: unknown } =>
+      typeof segment === "object" && segment !== null,
+  );
+  const people = new Map<number, TrackerPerson>();
+  const add = (person: TrackerPerson | null) => {
+    if (person) people.set(person.id, person);
+  };
+  for (const segment of segments) {
+    if (segment.type !== "tag") continue;
+    add(toPerson(segment.user, typeof segment.text === "string" ? segment.text.replace(/^@/, "") : undefined));
+  }
+  add(toPerson(comment.assignee));
+  const text =
+    typeof comment.text_content === "string"
+      ? comment.text_content
+      : segments.map((segment) => (typeof segment.text === "string" ? segment.text : "")).join("");
+  return { comment: text, people: [...people.values()] };
 }
 
 function toChange(event: string, item: HistoryItem): TrackerChange | null {
@@ -44,7 +73,13 @@ function toChange(event: string, item: HistoryItem): TrackerChange | null {
     // Only additions.
     if (item.field !== "assignee_add") return null;
     const assignee = item.after?.username;
-    return typeof assignee === "string" ? { ...base, kind: "assigned", assignee } : null;
+    if (typeof assignee !== "string") return null;
+    const person = toPerson(item.after);
+    return { ...base, kind: "assigned", assignee, ...(person && { people: [person] }) };
+  }
+  if (event === "taskCommentPosted") {
+    if (item.field !== "comment" || typeof item.comment !== "object" || item.comment === null) return null;
+    return { ...base, kind: "commented", ...readComment(item.comment) };
   }
   if (event !== "taskStatusUpdated" || item.field !== "status") return null;
   // No previous status means the task was just created, already announced.

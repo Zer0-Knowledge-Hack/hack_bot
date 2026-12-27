@@ -49,7 +49,13 @@ ClickUp features go through a [clickup-mcp](docs/architecture.md#clickup) server
 
 ### ClickUp notifications
 
-A team admin who owns or administers the ClickUp Workspace runs `/clickup_notify` inside a forum topic, after choosing the default list with `/clickup_list`. The topic then gets one notice when a task of that list is created, gets an assignee, moves to a status containing "review" or "revisión", or reaches a done or closed status (one whose name contains "cancel" is not announced). Task names are read with that admin's connection, so the group sees names even if a member cannot open the list in ClickUp. `/clickup_notify_off` turns it off. Changing the default list stops the notices until `/clickup_notify` is run again.
+A team admin who owns or administers the ClickUp Workspace runs `/clickup_notify` inside a forum topic, after choosing the default list with `/clickup_list`. The topic then gets one notice when a task of that list is created, gets an assignee, receives a comment, moves to a status containing "review" or "revisión", or reaches a done or closed status (one whose name contains "cancel" is not announced). Task names are read with that admin's connection, and comment notices carry an excerpt of up to 300 characters, so the group sees both even if a member cannot open the list in ClickUp. While the admin's connection cannot read the task, the notice goes out without name and excerpt. Comment text is not stored or logged; chat messages, comment edits and doc edits are not announced.
+
+A new assignee, and whoever a comment mentions or is assigned to, is mentioned in Telegram if they are a team member who connected their account with `/clickup`; everyone else is only named. The first notice that needs it reads each connected member's ClickUp user id with their own connection and keeps it.
+
+A webhook only receives the events it was created with. To start receiving comments on an existing setup, the admin who turned notifications on runs `/clickup_notify` again in the topic, which replaces the webhook. If another admin does it, ClickUp keeps the old webhook (the bot ignores its events) until its creator deletes it.
+
+ `/clickup_notify_off` turns it off. Changing the default list stops the notices until `/clickup_notify` is run again.
 
 ## HTTP Endpoints
 

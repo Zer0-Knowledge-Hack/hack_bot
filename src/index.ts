@@ -55,7 +55,7 @@ app.get("/clickup/callback", async (c) => {
 // id is read from the still-untrusted body to choose it; nothing else is used
 // until the signature over the raw body matches. No payload field is logged.
 // The route is public and reads the body before it can check the signature.
-const clickUpBodyLimit = bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.text("Payload Too Large", 413) });
+const clickUpBodyLimit = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.text("Payload Too Large", 413) });
 
 app.post("/clickup/webhook", clickUpBodyLimit, async (c) => {
   const log = (outcome: "ok" | "error", extra: { reason?: string; errorCode?: string } = {}) =>

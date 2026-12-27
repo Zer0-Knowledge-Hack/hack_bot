@@ -1,4 +1,6 @@
 import type { Api } from "grammy";
+import type { MessageEntity } from "grammy/types";
+import type { TextSpan } from "../../domain/clickup";
 import { AlertSendFailedError } from "../../domain/errors";
 import type { AlertSender } from "../../domain/ports";
 import { classifyTelegramFailure } from "./send-failure";
@@ -18,13 +20,23 @@ import { classifyTelegramFailure } from "./send-failure";
 // error's message is always a fixed, non-sensitive string — Telegram's
 // `description` (which can echo operator-specific detail) is never
 // carried over, and neither is the chat id or the token.
+// Explicit entities, so no `parse_mode`: the text itself stays inert.
+function toEntity(span: TextSpan): MessageEntity {
+  const { offset, length } = span;
+  if (span.type === "quote") return { type: "blockquote", offset, length };
+  // Telegram only needs the id of the user to notify.
+  const user = { id: span.telegramUserId, is_bot: false, first_name: "" };
+  return { type: "text_mention", offset, length, user };
+}
+
 export function createTelegramAlertSender(api: Api): AlertSender {
   return {
-    async send(chatId: number, threadId: number, text: string): Promise<void> {
+    async send(chatId: number, threadId: number, text: string, spans: TextSpan[] = []): Promise<void> {
       try {
         await api.sendMessage(chatId, text, {
           message_thread_id: threadId,
           link_preview_options: { is_disabled: true },
+          ...(spans.length > 0 && { entities: spans.map(toEntity) }),
         });
       } catch (err) {
         throw new AlertSendFailedError("sendMessage failed", classifyTelegramFailure(err));

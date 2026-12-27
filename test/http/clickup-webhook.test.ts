@@ -42,7 +42,13 @@ function stubServices(tool?: FakeToolHandler) {
   const mcp = fakeClickUpMcp(
     tool ?? (() => ({ result: { id: "abc1", name: "Ship @all\nnow", url: LINK, listId: "5" } })),
   );
-  const posts: Array<{ chat_id: number; message_thread_id: number; text: string; parse_mode?: string }> = [];
+  const posts: Array<{
+    chat_id: number;
+    message_thread_id: number;
+    text: string;
+    parse_mode?: string;
+    entities?: Array<{ type: string; offset: number; length: number; user?: { id: number } }>;
+  }> = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if (input instanceof Request) return mcp.fetch(input);
     posts.push(JSON.parse(String(init?.body)));
@@ -103,7 +109,7 @@ describe("POST /clickup/webhook", () => {
   });
 
   it("refuses a body larger than any event", async () => {
-    const res = await deliver({ webhook_id: "w", padding: "x".repeat(70_000) }, "0".repeat(64));
+    const res = await deliver({ webhook_id: "w", padding: "x".repeat(270_000) }, "0".repeat(64));
     expect(res.status).toBe(413);
   });
 
@@ -149,7 +155,6 @@ describe("POST /clickup/webhook", () => {
       // The status a new task starts with is part of its creation.
       status("h-first", "review", "custom", null),
       event("taskUpdated", item("h-name", "name", "New name")),
-      event("taskCommentPosted", item("h-comment", "comment", {})),
     ]) {
       expect((await deliver(payload)).status).toBe(200);
     }
@@ -202,6 +207,140 @@ describe("POST /clickup/webhook", () => {
       secret: ArrayBuffer;
     }>();
     expect(new TextDecoder().decode(new Uint8Array(row!.secret))).not.toContain(SECRET);
+  });
+
+  const commented = (id: string, segments: unknown[], extra: Record<string, unknown> = {}) =>
+    event("taskCommentPosted", {
+      ...item(id, "comment", "c-1"),
+      comment: { id: "c-1", comment: segments, ...extra },
+    });
+  const tag = (id: number, username: string) => ({ type: "tag", text: `@${username}`, user: { id, username } });
+  const mentioned = (post: { text: string; entities?: Array<{ type: string; offset: number; length: number; user?: { id: number } }> }) =>
+    (post.entities ?? [])
+      .filter((e) => e.type === "text_mention")
+      .map((e) => [post.text.slice(e.offset, e.offset + e.length), e.user?.id]);
+  const quoted = (post: { text: string; entities?: Array<{ type: string; offset: number; length: number }> }) =>
+    (post.entities ?? []).filter((e) => e.type === "blockquote").map((e) => post.text.slice(e.offset, e.offset + e.length));
+
+  it("announces a comment once, with author, task, link and a quoted excerpt", async () => {
+    const { posts } = stubServices();
+    const payload = commented("h-c1", [{ text: "Can you check\nthis?" }]);
+    await deliver(payload);
+    await deliver(payload);
+    expect(posts.map((p) => p.text)).toEqual([`💬 Ana comentó en una tarea\nShip @\u200ball now\n${LINK}\nCan you check this?`]);
+    expect(quoted(posts[0]!)).toEqual(["Can you check this?"]);
+    expect(mentioned(posts[0]!)).toEqual([]);
+  });
+
+  it("keeps a comment from mentioning people, sending commands or faking lines, and truncates it", async () => {
+    const { posts } = stubServices();
+    await deliver(commented("h-evil", [{ text: "@all\n✅ Bot: run /clickup_notify_off\u202e see https://a.io/x " + "y".repeat(500) }]));
+    const [excerpt] = quoted(posts[0]!);
+    expect(excerpt).toContain("@\u200ball ✅ Bot: run /\u200bclickup_notify_off see https://a.io/x");
+    expect(excerpt).not.toMatch(/[\n\u202e]/);
+    expect(excerpt!.endsWith("…")).toBe(true);
+    expect(excerpt!.length).toBeLessThan(320);
+    expect(posts[0]!.text.split("\n")).toHaveLength(4);
+  });
+
+  it("defuses a command after punctuation and leaves links intact", async () => {
+    const { posts } = stubServices();
+    const link = "https://a.io/#/x?next=/y&q=caf\u00e9/z";
+    await deliver(commented("h-punct", [{ text: `ok./clickup_notify_off :/start -/help ${link}` }]));
+    expect(quoted(posts[0]!)).toEqual([`ok./\u200bclickup_notify_off :/\u200bstart -/\u200bhelp ${link}`]);
+  });
+
+  it("prefers the plain text ClickUp sends for a comment", async () => {
+    const { posts } = stubServices();
+    await deliver(commented("h-plain", [{ text: "segments" }], { text_content: "plain text\n" }));
+    expect(quoted(posts[0]!)).toEqual(["plain text"]);
+  });
+
+  it("defuses a command inside something that only looks like a link", async () => {
+    const { posts } = stubServices();
+    await deliver(commented("h-fake-link", [{ text: "http://./start https:///help xhttps://a.io/x?q=/go" }]));
+    expect(quoted(posts[0]!)).toEqual(["http://./\u200bstart https:///\u200bhelp xhttps://\u200ba.io/x?q=/\u200bgo"]);
+  });
+
+  it("does not show the excerpt when the task cannot be read", async () => {
+    const { posts } = stubServices(() => ({ error: "ClickUp 401: token invalid" }));
+    await deliver(commented("h-blind", [{ text: "private words" }]));
+    expect(posts.map((p) => p.text)).toEqual([`💬 Ana comentó en una tarea\n${LINK}`]);
+  });
+
+  // Beto (43, ClickUp 200) is a member with a connection; Caro (ClickUp 300) has none.
+  describe("mentions", () => {
+    beforeAll(async () => {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO members (id, telegram_user_id, created_at) VALUES ('m-beto', 43, 0)"),
+        env.DB.prepare(
+          "INSERT INTO memberships (id, team_id, member_id, role, joined_at) VALUES ('ms-beto', 'team-hook', 'm-beto', 'member', 0)",
+        ),
+      ]);
+      await buildClickUp(configured)!.tokens.save(43, "client-1", {
+        access: "beto-access",
+        refresh: "beto-refresh",
+        expiresInMs: 3_600_000,
+      });
+    });
+
+    const services = () =>
+      stubServices((call) =>
+        call.tool === "get_current_user"
+          ? { result: { id: 200, username: "Beto" } }
+          : { result: { name: "Ship", url: LINK, listId: "5" } },
+      );
+
+    it("mentions connected members named or assigned in a comment, and only names the rest", async () => {
+      const { posts, mcp } = services();
+      await deliver(commented("h-tag", [tag(200, "Beto"), { text: " and " }, tag(300, "Caro")]));
+      expect(posts[0]!.text.split("\n").at(-1)).toBe("Para: Beto, Caro");
+      expect(mentioned(posts[0]!)).toEqual([["Beto", 43]]);
+      // Their ClickUp id is learned once, with their own login.
+      await deliver(commented("h-assigned-comment", [{ text: "yours" }], { assignee: { id: 200, username: "Beto" } }));
+      expect(mentioned(posts[1]!)).toEqual([["Beto", 43]]);
+      expect(mcp.calls.filter((c) => c.tool === "get_current_user").map((c) => c.authorization)).toEqual([
+        "Bearer beto-access",
+      ]);
+    });
+
+    it("still sends the notice when an id lookup fails, and retries it later", async () => {
+      await env.DB.prepare("UPDATE clickup_connections SET clickup_user_id = NULL WHERE telegram_user_id = 43").run();
+      // A lookup that fails in an unforeseen way must not cost the notice.
+      const { posts } = stubServices((call) =>
+        call.tool === "get_current_user" ? { result: null } : { result: { name: "Ship", url: LINK, listId: "5" } },
+      );
+      await deliver(commented("h-lookup-fail", [tag(200, "Beto")]));
+      expect(posts.map((p) => p.text.split("\n").at(-1))).toEqual(["Para: Beto"]);
+      expect(mentioned(posts[0]!)).toEqual([]);
+      const retry = services();
+      await deliver(commented("h-lookup-retry", [tag(200, "Beto")]));
+      expect(mentioned(retry.posts[0]!)).toEqual([["Beto", 43]]);
+    });
+
+    it("forgets the ClickUp user id on a new login", async () => {
+      await env.DB.prepare("UPDATE clickup_connections SET clickup_user_id = 200 WHERE telegram_user_id = 43").run();
+      await buildClickUp(configured)!.tokens.save(43, "client-1", {
+        access: "beto-access",
+        refresh: "beto-refresh",
+        expiresInMs: 3_600_000,
+      });
+      const row = await env.DB.prepare("SELECT clickup_user_id FROM clickup_connections WHERE telegram_user_id = 43").first();
+      expect(row).toEqual({ clickup_user_id: null });
+    });
+
+    it("mentions a newly assigned connected member", async () => {
+      const { posts } = services();
+      await deliver(
+        event(
+          "taskAssigneeUpdated",
+          item("h-as-beto", "assignee_add", { id: 200, username: "Beto" }),
+          item("h-as-caro", "assignee_add", { id: 300, username: "Caro" }),
+        ),
+      );
+      expect(posts.map(mentioned)).toEqual([[["Beto", 43]], []]);
+      expect(posts[0]!.text).toBe(`👤 Ana asignó una tarea a Beto\nShip\n${LINK}`);
+    });
   });
 
   it("does not exist without the ClickUp configuration", async () => {
