@@ -262,6 +262,13 @@ describe("POST /clickup/webhook", () => {
     expect(quoted(posts[0]!)).toEqual(["http://./\u200bstart https:///\u200bhelp xhttps://\u200ba.io/x?q=/\u200bgo"]);
   });
 
+  it("leaves links with an at sign or a numeric host whole", async () => {
+    const { posts } = stubServices();
+    const links = "https://a.io/@ana/x http://10.0.0.1:8787/a http://localhost/b";
+    await deliver(commented("h-links", [{ text: links }]));
+    expect(quoted(posts[0]!)).toEqual([links]);
+  });
+
   it("does not show the excerpt when the task cannot be read", async () => {
     const { posts } = stubServices(() => ({ error: "ClickUp 401: token invalid" }));
     await deliver(commented("h-blind", [{ text: "private words" }]));
@@ -313,6 +320,12 @@ describe("POST /clickup/webhook", () => {
       await deliver(commented("h-lookup-fail", [tag(200, "Beto")]));
       expect(posts.map((p) => p.text.split("\n").at(-1))).toEqual(["Para: Beto"]);
       expect(mentioned(posts[0]!)).toEqual([]);
+      const lookups = (calls: Array<{ tool: string }>) => calls.filter((c) => c.tool === "get_current_user").length;
+      const soon = services();
+      await deliver(commented("h-lookup-soon", [tag(200, "Beto")]));
+      expect(lookups(soon.mcp.calls)).toBe(0);
+      // An hour later.
+      await env.DB.prepare("UPDATE clickup_connections SET clickup_lookup_failed_at = 0 WHERE telegram_user_id = 43").run();
       const retry = services();
       await deliver(commented("h-lookup-retry", [tag(200, "Beto")]));
       expect(mentioned(retry.posts[0]!)).toEqual([["Beto", 43]]);

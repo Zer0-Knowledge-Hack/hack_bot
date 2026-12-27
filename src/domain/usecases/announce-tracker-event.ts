@@ -30,10 +30,13 @@ export interface AnnounceTrackerEventDeps {
   clock: Clock;
   logger: Logger;
   sleep(ms: number): Promise<void>;
+  // Lets work finish after the answer to the webhook was sent.
+  keepAlive(task: Promise<unknown>): void;
 }
 
 // ClickUp waits only a few seconds for the answer to a webhook.
 const LOOKUP_DEADLINE_MS = 3_000;
+const LOOKUP_RETRY_MS = 60 * 60 * 1000;
 
 export type AnnounceTrackerEventResult =
   | { kind: "handled"; announced: number }
@@ -49,8 +52,8 @@ function isExpected(err: unknown): boolean {
 }
 
 // The Telegram user of each person to mention. A tracker user id not known yet
-// is read with that member's own login. A mention is an extra, so any failure
-// only leaves that member unmentioned and is tried again next time.
+// is read with that member's own login. A mention is an extra, so a failure
+// only leaves members unmentioned; a failed lookup is tried again later.
 async function findTelegramIds(
   teamId: TrackerWebhook["teamId"],
   changes: TrackerChange[],
@@ -58,7 +61,17 @@ async function findTelegramIds(
 ): Promise<Map<number, number>> {
   const wanted = changes.flatMap((change) => change.people ?? []).map((person) => person.id);
   if (wanted.length === 0) return new Map();
-  const connected = await deps.trackerIdentityRepo.listConnected(teamId);
+  const logFailure = (err: unknown) => {
+    const errorCode = err instanceof Error ? err.name : "UnknownError";
+    deps.logger.log({ event: "clickup-identity", outcome: "error", errorCode, teamId });
+  };
+  let connected: Awaited<ReturnType<TrackerIdentityRepo["listConnected"]>>;
+  try {
+    connected = await deps.trackerIdentityRepo.listConnected(teamId, deps.clock.now() - LOOKUP_RETRY_MS);
+  } catch (err) {
+    logFailure(err);
+    return new Map();
+  }
   const known = new Map<number, number>();
   for (const { telegramUserId, trackerUserId } of connected) {
     if (trackerUserId !== null) known.set(trackerUserId, telegramUserId);
@@ -67,9 +80,9 @@ async function findTelegramIds(
 
   const deadline = deps.sleep(LOOKUP_DEADLINE_MS).then(() => null);
   const unknown = connected.filter((member) => member.trackerUserId === null);
-  await Promise.all(
-    unknown.map(({ telegramUserId }) => Promise.race([lookUp(telegramUserId), deadline])),
-  );
+  const lookups = Promise.all(unknown.map(({ telegramUserId }) => lookUp(telegramUserId)));
+  deps.keepAlive(lookups);
+  await Promise.race([lookups, deadline]);
   return known;
 
   async function lookUp(telegramUserId: number): Promise<void> {
@@ -78,8 +91,8 @@ async function findTelegramIds(
       await deps.trackerIdentityRepo.saveTrackerUserId(telegramUserId, id);
       known.set(id, telegramUserId);
     } catch (err) {
-      const errorCode = err instanceof Error ? err.name : "UnknownError";
-      deps.logger.log({ event: "clickup-identity", outcome: "error", errorCode, teamId });
+      logFailure(err);
+      await deps.trackerIdentityRepo.markLookupFailed(telegramUserId, deps.clock.now()).catch(logFailure);
     }
   }
 }

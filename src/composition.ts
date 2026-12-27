@@ -138,7 +138,11 @@ export function buildClickUp(env: Env) {
 }
 
 // Like the GitHub route: a bare `Api`, no `Bot`.
-export function buildClickUpNotifier(env: Env, clickUp: NonNullable<ReturnType<typeof buildClickUp>>): AnnounceTrackerEventDeps {
+export function buildClickUpNotifier(
+  env: Env,
+  clickUp: NonNullable<ReturnType<typeof buildClickUp>>,
+  keepAlive: AnnounceTrackerEventDeps["keepAlive"],
+): AnnounceTrackerEventDeps {
   return {
     tracker: clickUp.webhooks.api,
     trackerWebhookRepo: clickUp.webhooks.repo,
@@ -149,6 +153,7 @@ export function buildClickUpNotifier(env: Env, clickUp: NonNullable<ReturnType<t
     clock,
     logger: createSafeLogger(),
     sleep,
+    keepAlive,
   };
 }
 

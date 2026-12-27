@@ -21,19 +21,29 @@ const event = {
   ],
 };
 
-function makeDeps(connected: Array<{ telegramUserId: number; trackerUserId: number | null }>) {
+function makeDeps(
+  connected: Array<{ telegramUserId: number; trackerUserId: number | null }>,
+  currentUser: () => Promise<unknown> = () => new Promise(() => {}),
+) {
+  const kept: Promise<unknown>[] = [];
+  const failed: number[] = [];
+  const saved: Array<[number, number]> = [];
   const lookups: number[] = [];
   const sent: Array<{ mentions: number[] }> = [];
   const deps = {
     tracker: {
       getTask: async () => ({ name: "Ship", url: "https://app.clickup.com/t/abc1", listId: "5" }),
-      // Never answers.
       currentUser: (userId: number) => {
         lookups.push(userId);
-        return new Promise(() => {});
+        return currentUser();
       },
     },
-    trackerIdentityRepo: { listConnected: async () => connected, saveTrackerUserId: async () => {} },
+    trackerIdentityRepo: {
+      listConnected: async () => connected,
+      saveTrackerUserId: async (telegramUserId: number, id: number) => void saved.push([telegramUserId, id]),
+      markLookupFailed: async (telegramUserId: number) => void failed.push(telegramUserId),
+    },
+    keepAlive: (task: Promise<unknown>) => void kept.push(task),
     trackerWebhookRepo: { claimEvent: async () => true },
     trackerSettingsRepo: { get: async () => ({ workspaceId: "9", listId: "5", listName: "Backlog" }) },
     teamRepo: { get: async () => ({ chatId: -900 }) },
@@ -46,7 +56,7 @@ function makeDeps(connected: Array<{ telegramUserId: number; trackerUserId: numb
     logger: { log: () => {} },
     sleep: async () => {},
   } as unknown as AnnounceTrackerEventDeps;
-  return { deps, lookups, sent };
+  return { deps, lookups, sent, kept, failed, saved };
 }
 
 describe("announceTrackerEvent mentions", () => {
@@ -64,5 +74,37 @@ describe("announceTrackerEvent mentions", () => {
     await announceTrackerEvent(webhook, event, deps);
     expect(lookups).toEqual([]);
     expect(sent).toEqual([{ mentions: [43] }]);
+  });
+
+  it("sends the notice when the connected members cannot be read", async () => {
+    const { deps, sent } = makeDeps([]);
+    deps.trackerIdentityRepo.listConnected = async () => {
+      throw new Error("D1 down");
+    };
+    expect(await announceTrackerEvent(webhook, event, deps)).toEqual({ kind: "handled", announced: 1 });
+    expect(sent).toEqual([{ mentions: [] }]);
+  });
+
+  it("keeps a late lookup running so that its id is saved", async () => {
+    let answer: (user: unknown) => void = () => {};
+    const { deps, kept, saved } = makeDeps(
+      [{ telegramUserId: 43, trackerUserId: null }],
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    await announceTrackerEvent(webhook, event, deps);
+    answer({ id: 200, username: "Beto" });
+    expect(kept).toHaveLength(1);
+    await Promise.all(kept);
+    expect(saved).toEqual([[43, 200]]);
+  });
+
+  it("remembers a failed lookup", async () => {
+    const { deps, failed, kept } = makeDeps([{ telegramUserId: 43, trackerUserId: null }], async () => {
+      throw new Error("broken login");
+    });
+    deps.sleep = () => new Promise(() => {});
+    await announceTrackerEvent(webhook, event, deps);
+    await Promise.all(kept);
+    expect(failed).toEqual([43]);
   });
 });

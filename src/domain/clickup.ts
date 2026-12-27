@@ -43,16 +43,17 @@ function oneLine(text: string): string {
   return text.replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, " ").trim();
 }
 
-// Only a link with a real host is one.
-const LINK = /(?<![\p{L}\p{N}_])(https?:\/\/(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?(?:[/?#][^\s<>"«»]*)?)/u;
+// Only a link with a real host, an IPv4 address or localhost is one.
+const LINK = /(?<![\p{L}\p{N}_])(https?:\/\/(?:(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?::\d+)?(?:[/?#][^\s<>"«»]*)?)/u;
 
-// Telegram reads a slash as a command unless a word precedes it. Links are left
-// whole: a command inside one is not tappable.
+// An at sign mentions, and Telegram reads a slash as a command unless a word
+// precedes it. Links are left whole: neither works inside one.
 function defuse(text: string): string {
   return text
-    .replace(/@/g, "@\u200b")
     .split(LINK)
-    .map((part, index) => (index % 2 ? part : part.replace(/(?<!\w)\/(?=\w)/g, "/\u200b")))
+    .map((part, index) =>
+      index % 2 ? part : part.replace(/@/g, "@\u200b").replace(/(?<!\w)\/(?=\w)/g, "/\u200b"),
+    )
     .join("");
 }
 

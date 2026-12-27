@@ -547,9 +547,14 @@ export interface TrackerWebhookRepo {
 }
 
 // Which tracker user each connected member of a team is. `trackerUserId` is
-// null until learned.
+// null until learned. A login is left out while its id is unknown and reading it
+// failed after `failedSince`.
 export interface TrackerIdentityRepo {
-  listConnected(teamId: TeamId): Promise<Array<{ telegramUserId: number; trackerUserId: number | null }>>;
+  listConnected(
+    teamId: TeamId,
+    failedSince: number,
+  ): Promise<Array<{ telegramUserId: number; trackerUserId: number | null }>>;
+  markLookupFailed(telegramUserId: number, now: number): Promise<void>;
   saveTrackerUserId(telegramUserId: number, trackerUserId: number): Promise<void>;
 }
 

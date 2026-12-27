@@ -55,7 +55,7 @@ A new assignee, and whoever a comment mentions or is assigned to, is mentioned i
 
 A webhook only receives the events it was created with. To start receiving comments on an existing setup, the admin who turned notifications on runs `/clickup_notify` again in the topic, which replaces the webhook. If another admin does it, ClickUp keeps the old webhook (the bot ignores its events) until its creator deletes it.
 
- `/clickup_notify_off` turns it off. Changing the default list stops the notices until `/clickup_notify` is run again.
+`/clickup_notify_off` turns the notices off. Changing the default list stops the notices until `/clickup_notify` is run again.
 
 ## HTTP Endpoints
 

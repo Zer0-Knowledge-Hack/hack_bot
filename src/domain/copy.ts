@@ -108,7 +108,8 @@ export const githubCopy = {
   byLabel: "Por:",
 };
 
-// First line of a ClickUp notice, by kind of change.
+// First line of a ClickUp notice, by kind of change. `assigned` must end with
+// the assignee: the mention is placed on the last characters of the line.
 export const TRACKER_NOTICE_HEADERS = {
   created: (actor: string, _assignee: string) => `🆕 ${actor} creó una tarea`,
   assigned: (actor: string, assignee: string) => `👤 ${actor} asignó una tarea a ${assignee}`,
