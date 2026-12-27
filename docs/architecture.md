@@ -67,7 +67,8 @@ SQL migrations live in `migrations/` and are applied sequentially:
 8. `0008_clickup_connect.sql` — `clickup_clients` (the bot's registration) and `clickup_pending` (connections awaiting their code).
 9. `0009_clickup_team_settings.sql` — `clickup_team_settings`, the team's ClickUp Workspace and default list.
 10. `0010_clickup_webhooks.sql` — `clickup_webhooks` (one per team: encrypted secret, list, topic, admin) and `clickup_webhook_events` (changes already announced).
-11. `0011_clickup_user_ids.sql` — `clickup_connections.clickup_user_id`, the ClickUp user behind a login, and when reading it last failed.
+11. `0011_clickup_user_ids.sql` — `clickup_connections.clickup_user_id`, the ClickUp user behind a login.
+12. `0012_clickup_lookup_failures.sql` — `clickup_connections.clickup_lookup_failed_at`, when reading that id last failed.
 
 ## ClickUp
 
