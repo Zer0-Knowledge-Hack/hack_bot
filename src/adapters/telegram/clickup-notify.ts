@@ -24,7 +24,6 @@ import type {
   TrackerWebhook,
   TrackerWebhooks,
 } from "../../domain/ports";
-import { joinLinesWithinLimit } from "../../domain/text-limit";
 import { cached, cachedFolders } from "../../domain/tracker-cache";
 import { resolveTeamWorkspace } from "../../domain/usecases/list-my-tasks";
 import type { ClickUpCommandDeps } from "./clickup-commands";
@@ -34,8 +33,6 @@ import { clickupCopy } from "./copy";
 
 const PAGE_SIZE = 8;
 const LABEL_MAX = 48;
-// Leaves room for the rest of the confirmation within one message.
-const TARGETS_MAX = 3000;
 
 export interface ClickUpNotifyGate {
   teamAction(
@@ -144,22 +141,6 @@ function eventScreen(entries: FollowedEntry[]): Screen {
   }
   keyboard.text(clickupCopy.backButton, "cu:r:0");
   return { text: clickupCopy.eventsMenu, keyboard };
-}
-
-// The selection as the two lists of an announcement.
-function summary(entries: FollowedEntry[]): [targets: string, events: string] {
-  const targets = entries.flatMap((entry) => {
-    if (entry.kind === "list") {
-      return `• 📄 ${plain(entry.folderName === null ? entry.name : `${entry.folderName} / ${entry.name}`)}`;
-    }
-    if (entry.kind !== "folder") return [];
-    const left = entries.filter((e) => e.kind === "excluded" && e.parentId === entry.id).map((e) => plain(e.name));
-    return `• 📂 ${plain(entry.name)} (${clickupCopy.folderCoverage(left.join(", "))})`;
-  });
-  const events = TRACKER_EVENT_KINDS.filter((kind) => has(entries, "event", kind)).map(
-    (kind) => `• ${clickupCopy.eventLabels[kind]}`,
-  );
-  return [joinLinesWithinLimit(targets, TARGETS_MAX), events.join("\n")];
 }
 
 // Where an admin's unsaved choices are kept.
@@ -447,7 +428,7 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
         await whisper(ctx, userId, clickupCopy.notifyOnPrivate);
         const headline = turnedOn ? clickupCopy.announceOn : clickupCopy.announceChanged;
         const who = plain(ctx.from.first_name);
-        await announce(ctx.chat!.id, context.threadId, headline(who, ...summary(await entries())));
+        await announce(ctx.chat!.id, context.threadId, headline(who));
         return;
       }
       await answer();

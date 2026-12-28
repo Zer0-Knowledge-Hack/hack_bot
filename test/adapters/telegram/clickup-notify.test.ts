@@ -131,8 +131,10 @@ describe("/clickup_notify", () => {
     // The group is told the outcome; the person gets the rest alone.
     expect(bot.replies.at(-1)).toEqual({ chatId: GROUP_ID, to: 42, text: clickupCopy.notifyOnPrivate });
     expect(bot.chatPublisher.posted).toEqual([
-      { chatId: GROUP_ID, threadId: 7, text: clickupCopy.announceOn("Ana", "• 📄 Backlog", "• Comentarios") },
+      { chatId: GROUP_ID, threadId: 7, text: clickupCopy.announceOn("Ana") },
     ]);
+    // It says who did it, never what is followed.
+    expect(bot.chatPublisher.posted[0]?.text).toBe("🔔 Ana activó los avisos de ClickUp en este tema.");
     expect(clickupCopy.notifyOnPrivate).toContain("no incluyen el texto de los comentarios");
 
     // Nothing to tell the group when nothing changed.
@@ -149,7 +151,7 @@ describe("/clickup_notify", () => {
     expect(bot.chatPublisher.posted.at(-1)).toEqual({
       chatId: GROUP_ID,
       threadId: 7,
-      text: clickupCopy.announceChanged("Ana", "• 📄 Backlog\n• 📂 Web (todas sus listas)", "• Comentarios"),
+      text: clickupCopy.announceChanged("Ana"),
     });
     expect(called(bot.tracker, "createWebhook")).toHaveLength(1);
     expect(called(bot.tracker, "deleteWebhook")).toEqual([]);

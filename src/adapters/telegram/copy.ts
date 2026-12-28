@@ -246,25 +246,22 @@ export const clickupCopy = {
   noLists: "No hay listas en el espacio de trabajo.",
   confirmPrivate: (summary: string) => `¿Confirmas ${summary}?`,
   notifyTopic: "Ejecuta este comando dentro de un tema del grupo.",
-  // What the whole topic is told: the outcome, never the options.
-  announceOn: (who: string, targets: string, events: string) =>
-    `🔔 ${who} activó los avisos de ClickUp en este tema.\n\nSe sigue:\n${targets}\n\nAvisos:\n${events}`,
-  announceChanged: (who: string, targets: string, events: string) =>
-    `🔔 ${who} cambió los avisos de ClickUp en este tema.\n\nSe sigue:\n${targets}\n\nAvisos:\n${events}`,
+  // What the whole topic is told: who did it, never what is followed.
+  announceOn: (who: string) => `🔔 ${who} activó los avisos de ClickUp en este tema.`,
+  announceChanged: (who: string) => `🔔 ${who} cambió los avisos de ClickUp en este tema.`,
   announceOff: (who: string) => `🔕 ${who} apagó los avisos de ClickUp.`,
   notifyOnPrivate:
     "Listo. El grupo verá los nombres de las tareas, las listas y las personas aunque alguien no tenga acceso en ClickUp; se leen con tu conexión. Los avisos no incluyen el texto de los comentarios. Para apagarlos usa /clickup_notify_off.",
   noChanges: "Listo. No cambió nada.",
   menuExpired: "Ese menú venció. Envía /clickup_notify de nuevo.",
   menuUnavailable:
-    "No pude mostrarte el menú solo a ti. Comprueba que el bot sea administrador del grupo y vuelve a intentarlo.",
+    "No pude mostrarte el menú. Comprueba que el bot sea administrador del grupo y vuelve a intentarlo.",
   menu: (page: string | number, pages: string | number) =>
     `Elige qué anunciar en este tema. Toca para marcar o desmarcar, elige los tipos de aviso y pulsa Listo: nada cambia hasta entonces.\nPágina ${page} de ${pages}.`,
   folderMenu: (folder: string) =>
     `Carpeta ${folder}. Marca toda la carpeta (incluye las listas nuevas) y desmarca las que no quieras, o marca listas sueltas.`,
   eventsMenu: "¿Qué quieres que avise?",
   wholeFolder: "Toda la carpeta",
-  folderCoverage: (left: string) => (left ? `todas sus listas, menos: ${left}` : "todas sus listas"),
   eventLabels: {
     created: "Tareas creadas",
     assigned: "Asignaciones",
