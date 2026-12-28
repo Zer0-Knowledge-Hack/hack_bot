@@ -1,10 +1,17 @@
 // What a team admin follows in ClickUp (issue #83): a button menu in a forum
 // topic over folders, lists and event types, backed by one Workspace webhook.
 // Each button carries the state it sets, so a redelivered tap changes nothing.
+// The menu and its replies are seen by that admin alone; they edit a draft that
+// applies on done, when the topic is told the outcome.
 
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { plain, TRACKER_EVENT_KINDS, type TrackerEventKind } from "../../domain/clickup";
-import { TrackerUnavailableError, TrackerWebhookRefusedError, TrackerWriteUncertainError } from "../../domain/errors";
+import {
+  PublishFailedError,
+  TrackerUnavailableError,
+  TrackerWebhookRefusedError,
+  TrackerWriteUncertainError,
+} from "../../domain/errors";
 import type { TeamId } from "../../domain/ids";
 import type {
   FollowedEntry,
@@ -17,7 +24,6 @@ import type {
   TrackerWebhook,
   TrackerWebhooks,
 } from "../../domain/ports";
-import { joinLinesWithinLimit } from "../../domain/text-limit";
 import { cached, cachedFolders } from "../../domain/tracker-cache";
 import { resolveTeamWorkspace } from "../../domain/usecases/list-my-tasks";
 import type { ClickUpCommandDeps } from "./clickup-commands";
@@ -27,14 +33,13 @@ import { clickupCopy } from "./copy";
 
 const PAGE_SIZE = 8;
 const LABEL_MAX = 48;
-// Leaves room for the rest of the confirmation within one message.
-const TARGETS_MAX = 3000;
 
 export interface ClickUpNotifyGate {
   teamAction(
     ctx: Context,
     event: string,
     action: (context: { tracker: TaskTracker; settings: TrackerSettingsRepo; teamId: TeamId; userId: number }) => Promise<void>,
+    reply?: (text: string) => Promise<unknown>,
   ): Promise<void>;
   isAdmin(teamId: TeamId, userId: number): Promise<boolean>;
   errorReplies: DomainErrorReplies;
@@ -138,19 +143,22 @@ function eventScreen(entries: FollowedEntry[]): Screen {
   return { text: clickupCopy.eventsMenu, keyboard };
 }
 
-function confirmation(entries: FollowedEntry[]): string {
-  const targets = entries.flatMap((entry) => {
-    if (entry.kind === "list") {
-      return `• 📄 ${plain(entry.folderName === null ? entry.name : `${entry.folderName} / ${entry.name}`)}`;
-    }
-    if (entry.kind !== "folder") return [];
-    const left = entries.filter((e) => e.kind === "excluded" && e.parentId === entry.id).map((e) => plain(e.name));
-    return `• 📂 ${plain(entry.name)} (${clickupCopy.folderCoverage(left.join(", "))})`;
-  });
-  const events = TRACKER_EVENT_KINDS.filter((kind) => has(entries, "event", kind)).map(
-    (kind) => `• ${clickupCopy.eventLabels[kind]}`,
-  );
-  return clickupCopy.notifyOn(joinLinesWithinLimit(targets, TARGETS_MAX), events.join("\n"));
+// Where an admin's unsaved choices are kept.
+const draftOf = (workspaceId: string, userId: number) => `${workspaceId}#draft:${userId}`;
+
+// Makes `to` hold what `from` holds. True when that changed something.
+async function copySelection(
+  selection: TrackerSelectionRepo,
+  teamId: TeamId,
+  from: string,
+  to: string,
+): Promise<boolean> {
+  const [source, target] = [await selection.get(teamId, from), await selection.get(teamId, to)];
+  const gone = target.filter((entry) => !has(source, entry.kind, entry.id));
+  const added = source.filter((entry) => !has(target, entry.kind, entry.id));
+  for (const entry of gone) await selection.set(teamId, to, entry, false);
+  for (const entry of added) await selection.set(teamId, to, entry, true);
+  return gone.length > 0 || added.length > 0;
 }
 
 // An older setup follows one list with every event: the menu starts from that.
@@ -158,16 +166,17 @@ async function seedFromOlderSetup(
   webhook: TrackerWebhook,
   tree: Tree,
   selection: TrackerSelectionRepo,
+  draft: string,
 ): Promise<void> {
-  const { teamId, workspaceId, listId } = webhook;
-  if ((await selection.get(teamId, workspaceId)).length > 0) return;
+  const { teamId, listId } = webhook;
+  if ((await selection.get(teamId, draft)).length > 0) return;
   const loose = tree.lists.find((list) => list.id === listId);
   const folder = tree.folders.find((f) => f.lists.some((list) => list.id === listId));
   const name = loose?.name ?? folder?.lists.find((list) => list.id === listId)?.name;
   if (name === undefined) return;
-  await selection.set(teamId, workspaceId, { kind: "list", id: listId, name, folderName: folder?.name ?? null }, true);
+  await selection.set(teamId, draft, { kind: "list", id: listId, name, folderName: folder?.name ?? null }, true);
   for (const kind of TRACKER_EVENT_KINDS) {
-    await selection.set(teamId, workspaceId, { kind: "event", id: kind, name: kind }, true);
+    await selection.set(teamId, draft, { kind: "event", id: kind, name: kind }, true);
   }
 }
 
@@ -192,16 +201,43 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
     }
   }
 
+  // Seen by that person alone. Never falls back to showing it to the topic.
+  async function whisper(ctx: Context, userId: number, text: string, keyboard?: InlineKeyboard): Promise<void> {
+    const markup = keyboard && { reply_markup: keyboard };
+    if (ctx.chat?.type === "private") {
+      await ctx.reply(text, markup);
+      return;
+    }
+    try {
+      await ctx.reply(text, { ...markup, ephemeral_message_parameters: { receiver_user_id: userId } });
+    } catch (err) {
+      const errorCode = err instanceof Error ? err.name : "UnknownError";
+      deps.logger.log({ event: "clickup-menu", outcome: "error", errorCode, reason: "ephemeral-refused" });
+      await ctx.reply(clickupCopy.menuUnavailable);
+    }
+  }
+
+  // Tells the topic; the change already happened, so a failure is only logged.
+  async function announce(chatId: number, threadId: number, text: string): Promise<void> {
+    try {
+      await deps.chatPublisher.post(chatId, threadId, text);
+    } catch (err) {
+      if (!(err instanceof PublishFailedError)) throw err;
+      deps.logger.log({ event: "clickup-announce", outcome: "error", errorCode: err.name });
+    }
+  }
+
   // Logs why ClickUp did not do it and tells the admin.
   async function explainFailure(ctx: Context, teamId: TeamId, event: string, err: unknown): Promise<void> {
+    const reply = (text: string) => whisper(ctx, ctx.from!.id, text);
     if (err instanceof TrackerWebhookRefusedError) {
       deps.logger.log({ event, outcome: "refused", errorCode: err.name, reason: err.reason, teamId });
-      await ctx.reply(err.reason === "role" ? clickupCopy.notifyRoleRequired : clickupCopy.notifyEndpointRefused);
+      await reply(err.reason === "role" ? clickupCopy.notifyRoleRequired : clickupCopy.notifyEndpointRefused);
       return;
     }
     if (!(err instanceof TrackerUnavailableError || err instanceof TrackerWriteUncertainError)) throw err;
     deps.logger.log({ event, outcome: "error", errorCode: err.name, ...gate.failureReason(err), teamId });
-    await ctx.reply(clickupCopy.notifyFailed);
+    await reply(clickupCopy.notifyFailed);
   }
 
   // True when the person's own webhook list still holds it, reactivated if
@@ -274,6 +310,7 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
       threadId: number;
     }) => Promise<void>,
   ): Promise<void> {
+    const reply = (text: string) => whisper(ctx, ctx.from!.id, text);
     await gate.teamAction(ctx, event, async ({ tracker, settings, teamId, userId }) => {
       const selection = deps.trackerSelectionRepo;
       if (!deps.trackerWebhooks || !selection) {
@@ -295,27 +332,29 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
         { taskTracker: tracker, trackerSettingsRepo: settings },
       );
       if (workspace.kind !== "ok") {
-        await ctx.reply(formatMyTasks(workspace));
+        await reply(formatMyTasks(workspace));
         return;
       }
       await action({ tracker, selection, teamId, userId, workspaceId: workspace.workspaceId, threadId });
-    });
+    }, reply);
   }
 
   bot.command("clickup_notify", (ctx) =>
     menuAction(
       ctx,
       "clickup-notify",
-      (text) => ctx.reply(text),
+      (text) => whisper(ctx, ctx.from!.id, text),
       async ({ tracker, selection, teamId, userId, workspaceId }) => {
         // Reopening the menu shows what ClickUp has now.
         const tree = await loadTree(tracker, deps.trackerCache, userId, workspaceId, true);
         const webhook = await deps.trackerWebhooks!.repo.findByTeam(teamId);
+        const draft = draftOf(workspaceId, userId);
+        await copySelection(selection, teamId, workspaceId, draft);
         if (webhook?.listId && webhook.workspaceId === workspaceId) {
-          await seedFromOlderSetup(webhook, tree, selection);
+          await seedFromOlderSetup(webhook, tree, selection, draft);
         }
-        const screen = rootScreen(tree, await selection.get(teamId, workspaceId), 0);
-        await ctx.reply(screen.text, { reply_markup: screen.keyboard });
+        const screen = rootScreen(tree, await selection.get(teamId, draft), 0);
+        await whisper(ctx, userId, screen.text, screen.keyboard);
       },
     ),
   );
@@ -332,9 +371,12 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
         deps.logger.log({ event: "clickup-menu", outcome: "error", reason: "answer-failed" });
       }
     };
+    const shown = ctx.callbackQuery.message?.ephemeral_message_id;
     const show = async (screen: Screen) => {
       try {
-        await ctx.editMessageText(screen.text, { reply_markup: screen.keyboard });
+        await ctx.api.editEphemeralMessageText(ctx.chat!.id, ctx.from.id, shown!, screen.text, {
+          reply_markup: screen.keyboard,
+        });
       } catch {
         // Telegram refuses an edit that changes nothing.
         deps.logger.log({ event: "clickup-menu", outcome: "error", reason: "edit-failed" });
@@ -343,9 +385,12 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
 
     await menuAction(ctx, "clickup-menu", answer, async (context) => {
       const { tracker, selection, teamId, userId, workspaceId } = context;
+      // A menu left in the open, from before menus were private.
+      if (shown === undefined) return answer(clickupCopy.menuExpired);
+      const draft = draftOf(workspaceId, userId);
       const set = (entry: Parameters<TrackerSelectionRepo["set"]>[2], on: boolean) =>
-        selection.set(teamId, workspaceId, entry, on);
-      const entries = () => selection.get(teamId, workspaceId);
+        selection.set(teamId, draft, entry, on);
+      const entries = () => selection.get(teamId, draft);
       const [, action = "", ...args] = ctx.callbackQuery.data.split(":");
       const root = async (page: number) =>
         show(rootScreen(await loadTree(tracker, deps.trackerCache, userId, workspaceId), await entries(), page));
@@ -373,7 +418,17 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
         if (!chosen.some((e) => e.kind === "folder" || e.kind === "list")) return answer(clickupCopy.nothingSelected);
         if (!chosen.some((e) => e.kind === "event")) return answer(clickupCopy.noEventSelected);
         await answer();
-        if (await ensureWebhook(ctx, context)) await ctx.reply(confirmation(chosen));
+        const previous = await deps.trackerWebhooks!.repo.findByTeam(teamId);
+        if (!(await ensureWebhook(ctx, context))) return;
+        const changed = await copySelection(selection, teamId, draft, workspaceId);
+        const turnedOn = !previous || previous.listId !== "";
+        if (!turnedOn && !changed && previous.threadId === context.threadId) {
+          return whisper(ctx, userId, clickupCopy.noChanges);
+        }
+        await whisper(ctx, userId, clickupCopy.notifyOnPrivate);
+        const headline = turnedOn ? clickupCopy.announceOn : clickupCopy.announceChanged;
+        const who = plain(ctx.from.first_name);
+        await announce(ctx.chat!.id, context.threadId, headline(who));
         return;
       }
       await answer();
@@ -424,30 +479,32 @@ export function registerClickUpNotify(bot: Bot, deps: ClickUpCommandDeps, gate: 
     await answer();
   });
 
-  bot.command("clickup_notify_off", (ctx) =>
-    gate.teamAction(ctx, "clickup-notify-off", async ({ teamId, userId }) => {
+  bot.command("clickup_notify_off", (ctx) => {
+    const reply = (text: string) => whisper(ctx, ctx.from!.id, text);
+    return gate.teamAction(ctx, "clickup-notify-off", async ({ teamId, userId }) => {
       const webhooks = deps.trackerWebhooks;
       if (!webhooks) {
-        await ctx.reply(clickupCopy.notConfigured);
+        await reply(clickupCopy.notConfigured);
         return;
       }
       if (!(await gate.isAdmin(teamId, userId))) {
-        await ctx.reply(clickupCopy.adminOnly);
+        await reply(clickupCopy.adminOnly);
         return;
       }
       if (!ctx.message?.is_topic_message) {
-        await ctx.reply(clickupCopy.notifyTopic);
+        await reply(clickupCopy.notifyTopic);
         return;
       }
       const webhook = await webhooks.repo.findByTeam(teamId);
       if (!webhook) {
-        await ctx.reply(clickupCopy.notifyAlreadyOff);
+        await reply(clickupCopy.notifyAlreadyOff);
         return;
       }
       const deleted = await deleteRemote(webhooks.api, userId, webhook);
       // Without the row its events are refused, so nothing else is announced.
       await webhooks.repo.remove(teamId);
-      await ctx.reply(deleted ? clickupCopy.notifyOff : clickupCopy.notifyOffKept);
-    }),
-  );
+      await reply(deleted ? clickupCopy.notifyOff : clickupCopy.notifyOffKept);
+      await announce(ctx.chat.id, webhook.threadId, clickupCopy.announceOff(plain(ctx.from!.first_name)));
+    }, reply);
+  });
 }

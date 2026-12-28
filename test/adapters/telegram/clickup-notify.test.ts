@@ -4,7 +4,7 @@ import { TrackerUnavailableError, TrackerWebhookRefusedError } from "../../../sr
 import type { TrackerCache } from "../../../src/domain/ports";
 import { createTtlCache } from "../../../src/domain/tracker-cache";
 import { fakeClock } from "../../fakes";
-import { fakeTaskTracker, makeClickUpBot, TEAM } from "../../support/clickup-bot";
+import { fakeTaskTracker, GROUP_ID, makeClickUpBot, TEAM } from "../../support/clickup-bot";
 
 const ENDPOINT = "https://bot.example/clickup/webhook";
 
@@ -43,8 +43,11 @@ async function chosen(tracker = trackerWith()) {
 const called = (tracker: ReturnType<typeof fakeTaskTracker>, name: string) =>
   tracker.seen.filter(([method]) => method === name);
 const labels = (bot: { menu: { buttons: Array<{ text: string }> } }) => bot.menu.buttons.map((b) => b.text);
-const selected = async (bot: Awaited<ReturnType<typeof setup>>) =>
-  (await bot.trackerSelectionRepo.get(TEAM, "9")).map((e) => `${e.kind}:${e.id}`).sort();
+const stored = async (bot: Awaited<ReturnType<typeof setup>>, key: string) =>
+  (await bot.trackerSelectionRepo.get(TEAM, key)).map((e) => `${e.kind}:${e.id}`).sort();
+// What the menu shows, and what is in force.
+const selected = (bot: Awaited<ReturnType<typeof setup>>) => stored(bot, "9#draft:42");
+const live = (bot: Awaited<ReturnType<typeof setup>>) => stored(bot, "9");
 
 describe("/clickup_notify", () => {
   it("shows folders and lists with nothing selected, and creates nothing yet", async () => {
@@ -125,12 +128,31 @@ describe("/clickup_notify", () => {
       threadId: 7,
       adminTelegramUserId: 42,
     });
-    expect(bot.replies.at(-1)?.text).toBe(clickupCopy.notifyOn("• 📄 Backlog", "• Comentarios"));
-    expect(bot.replies.at(-1)?.text).toContain("no incluyen el texto de los comentarios");
+    // The group is told the outcome; the person gets the rest alone.
+    expect(bot.replies.at(-1)).toEqual({ chatId: GROUP_ID, to: 42, text: clickupCopy.notifyOnPrivate });
+    expect(bot.chatPublisher.posted).toEqual([
+      { chatId: GROUP_ID, threadId: 7, text: clickupCopy.announceOn("Ana") },
+    ]);
+    // It says who did it, never what is followed.
+    expect(bot.chatPublisher.posted[0]?.text).toBe("🔔 Ana activó los avisos de ClickUp en este tema.");
+    expect(clickupCopy.notifyOnPrivate).toContain("no incluyen el texto de los comentarios");
 
-    // Changing the selection keeps the webhook.
-    await bot.tap("Web");
+    // Nothing to tell the group when nothing changed.
+    const before = bot.replies.length;
     await bot.tap("Listo");
+    expect(bot.replies.slice(before)).toEqual([{ chatId: GROUP_ID, to: 42, text: clickupCopy.noChanges }]);
+    expect(bot.chatPublisher.posted).toHaveLength(1);
+
+    // Changing the selection keeps the webhook, and applies on done only.
+    await bot.tap("Web");
+    expect(await live(bot)).toEqual(["event:commented", "list:5"]);
+    await bot.tap("Listo");
+    expect(await live(bot)).toEqual(["event:commented", "folder:30", "list:5"]);
+    expect(bot.chatPublisher.posted.at(-1)).toEqual({
+      chatId: GROUP_ID,
+      threadId: 7,
+      text: clickupCopy.announceChanged("Ana"),
+    });
     expect(called(bot.tracker, "createWebhook")).toHaveLength(1);
     expect(called(bot.tracker, "deleteWebhook")).toEqual([]);
   });
@@ -184,6 +206,24 @@ describe("/clickup_notify", () => {
     expect(called(bot.tracker, "listFolders")).toHaveLength(2);
   });
 
+  it("shows the menu and its errors to the admin alone", async () => {
+    const bot = await open();
+    expect(bot.replies).toEqual([{ chatId: GROUP_ID, to: 42, text: clickupCopy.menu(1, 1) }]);
+
+    const refused = await makeClickUpBot({ role: "admin", tracker: trackerWith(), noEphemeral: true });
+    await refused.trackerSettingsRepo.setWorkspace(TEAM, "9", 0);
+    await refused.send("/clickup_notify", "topic");
+    // Never the menu in the open instead.
+    expect(refused.replies).toEqual([{ chatId: GROUP_ID, text: clickupCopy.menuUnavailable }]);
+  });
+
+  it("ignores a menu left in the open", async () => {
+    const bot = await open();
+    await bot.press("cu:L:5:1:0", 42, false);
+    expect(bot.answers).toEqual([clickupCopy.menuExpired]);
+    expect(await selected(bot)).toEqual([]);
+  });
+
   it("asks for a list and an event type before turning on", async () => {
     const bot = await open();
     await bot.tap("Listo");
@@ -212,7 +252,7 @@ describe("/clickup_notify", () => {
     await member.send("/clickup_notify", "topic");
     await member.send("/clickup_notify_off", "topic");
     expect(member.replies.map((r) => r.text)).toEqual([clickupCopy.adminOnly, clickupCopy.adminOnly]);
-    await member.press("cu:L:5:0");
+    await member.press("cu:L:5:1:0");
     await member.press("cu:ok");
     expect(member.answers).toEqual([clickupCopy.adminOnly, clickupCopy.adminOnly]);
     expect(await selected(member)).toEqual([]);
@@ -290,7 +330,8 @@ describe("/clickup_notify_off", () => {
     await bot.send("/clickup_notify_off", "topic");
     expect(bot.tracker.seen.at(-1)).toEqual(["deleteWebhook", 42, { workspaceId: "9", webhookId: "wh-1" }]);
     expect(await bot.trackerWebhookRepo.findByTeam(TEAM)).toBeNull();
-    expect(bot.replies.at(-1)?.text).toBe(clickupCopy.notifyOff);
+    expect(bot.replies.at(-1)).toEqual({ chatId: GROUP_ID, to: 42, text: clickupCopy.notifyOff });
+    expect(bot.chatPublisher.posted.at(-1)).toMatchObject({ threadId: 7, text: clickupCopy.announceOff("Ana") });
 
     await bot.send("/clickup_notify_off", "topic");
     expect(bot.replies.at(-1)?.text).toBe(clickupCopy.notifyAlreadyOff);

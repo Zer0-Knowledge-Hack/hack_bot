@@ -123,12 +123,15 @@ export async function makeClickUpBot(
     configured?: boolean;
     role?: "admin" | "member";
     cache?: TrackerCache;
+    // Telegram refuses messages only one person sees.
+    noEphemeral?: boolean;
   } = {},
 ) {
   const bot = new Bot("000000000:TEST-TOKEN-NOT-REAL", {
     botInfo: { id: 1, is_bot: true, first_name: "TestBot", username: "test_bot" } as never,
   });
-  const replies: Array<{ chatId: number; text: string }> = [];
+  // `to` is set on a message only that person sees.
+  const replies: Array<{ chatId: number; text: string; to?: number }> = [];
   type Button = { text: string; callback_data: string };
   // The buttons of the menu as last drawn, and the answers to taps.
   const menu: { text: string; buttons: Button[] } = { text: "", buttons: [] };
@@ -141,8 +144,12 @@ export async function makeClickUpBot(
     }
     if (method === "answerCallbackQuery") answers.push((payload as { text?: string }).text);
     if (method === "sendMessage") {
-      const p = payload as { chat_id: number; text: string };
-      replies.push({ chatId: p.chat_id, text: p.text });
+      const p = payload as { chat_id: number; text: string; ephemeral_message_parameters?: { receiver_user_id?: number } };
+      const to = p.ephemeral_message_parameters?.receiver_user_id;
+      if (to !== undefined && options.noEphemeral) {
+        return Promise.resolve({ ok: false, error_code: 400, description: "Bad Request" } as never);
+      }
+      replies.push({ chatId: p.chat_id, text: p.text, ...(to !== undefined && { to }) });
     }
     return Promise.resolve({ ok: true, result: { message_id: replies.length } } as never);
   });
@@ -208,7 +215,7 @@ export async function makeClickUpBot(
     if (!button) throw new Error(`No button "${label}" in: ${menu.buttons.map((b) => b.text).join(" | ")}`);
     await press(button.callback_data, userId);
   };
-  const press = (data: string, userId = 42) => {
+  const press = (data: string, userId = 42, ephemeral = true) => {
     updateId += 1;
     return bot.handleUpdate({
       update_id: updateId,
@@ -218,7 +225,8 @@ export async function makeClickUpBot(
         data,
         from: { id: userId, is_bot: false, first_name: "Ana" },
         message: {
-          message_id: 1,
+          message_id: ephemeral ? 0 : 1,
+          ...(ephemeral && { ephemeral_message_id: 5 }),
           date: 1,
           chat: { id: GROUP_ID, type: "supergroup" },
           is_topic_message: true,
