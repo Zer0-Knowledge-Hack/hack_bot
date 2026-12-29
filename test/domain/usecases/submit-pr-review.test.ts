@@ -191,4 +191,18 @@ describe("submitPrReview", () => {
     ).rejects.toThrow("transient failure");
     expect(failing.releaseSubmitting).toHaveBeenCalledWith("v-1", 7001, 20_000);
   });
+
+  it("does NOT release submitting claim if markSubmitted throws after GitHub already accepted the review", async () => {
+    const { deps, submitReview, releaseSubmitting } = makeDeps(activeVerdict());
+    (deps.verdictRepo.markSubmitted as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error("D1 write failed after GitHub POST"),
+    );
+
+    await expect(
+      submitPrReview({ verdictId: "v-1", telegramUserId: 7001, event: "APPROVE" }, deps),
+    ).rejects.toThrow("D1 write failed after GitHub POST");
+
+    expect(submitReview).toHaveBeenCalledTimes(1);
+    expect(releaseSubmitting).not.toHaveBeenCalled();
+  });
 });

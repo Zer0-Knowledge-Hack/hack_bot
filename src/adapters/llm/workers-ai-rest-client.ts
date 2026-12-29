@@ -18,10 +18,11 @@ const GLM_MODEL_PREFIX = "@cf/zai-org/glm-";
 const MAX_TOKENS = 2000;
 const TEMPERATURE = 0;
 
-// Only true per-user daily quota / rate-limit errors map to
-// `UserAiQuotaExceededError`. Transient model capacity errors (3040) stay
-// `UserAiUnavailableError` so the caller can try the fallback model.
-const QUOTA_PATTERN = /quota|429|rate.?limit|daily free allocation|\b3036\b/i;
+// Transient model capacity errors (Cloudflare 3040, often returned with HTTP 429)
+// must stay `UserAiUnavailableError` so the caller can try the fallback model.
+const CAPACITY_ERROR_PATTERN = /\b3040\b|capacity\s+temporarily\s+exceeded/i;
+// True per-user daily quota / rate-limit errors map to `UserAiQuotaExceededError`.
+const QUOTA_PATTERN = /quota|rate.?limit|daily free allocation|\b3036\b/i;
 
 export interface WorkersAiRestClientOptions {
   fetch: typeof fetch;
@@ -35,6 +36,7 @@ function modelInputOverrides(modelId: string): Record<string, unknown> {
 }
 
 function extractErrorMessages(body: unknown): string {
+  if (typeof body === "string") return body;
   if (body === null || typeof body !== "object") return "";
   const errors = (body as { errors?: unknown }).errors;
   if (!Array.isArray(errors)) return "";
@@ -128,20 +130,38 @@ export function createWorkersAiRestClient(
         throw new UserAiUnavailableError("Workers AI authentication failed", "auth-failed");
       }
 
-      if (response.status === 429) {
-        throw new UserAiQuotaExceededError();
-      }
-
-      let body: unknown;
+      // Read body BEFORE classifying HTTP 429 so transient capacity error 3040
+      // (which Cloudflare returns as HTTP 429) triggers fallback instead of
+      // aborting as user quota exhausted.
+      let rawText = "";
       try {
-        body = await response.json();
+        rawText = await response.text();
       } catch {
-        throw new UserAiUnavailableError("Invalid Workers AI JSON response", "bad-response");
+        if (response.status === 429) {
+          throw new UserAiQuotaExceededError();
+        }
+        throw new UserAiUnavailableError("Failed reading Workers AI response", "bad-response");
       }
 
-      const errText = extractErrorMessages(body);
-      if (QUOTA_PATTERN.test(errText)) {
+      let body: unknown = null;
+      let parsedJson = false;
+      try {
+        body = JSON.parse(rawText);
+        parsedJson = true;
+      } catch {
+        // Non-JSON error body handled below.
+      }
+
+      const errText = parsedJson ? extractErrorMessages(body) : rawText;
+      if (CAPACITY_ERROR_PATTERN.test(errText)) {
+        throw new UserAiUnavailableError("Workers AI capacity temporarily exceeded", "http-error");
+      }
+      if (response.status === 429 || QUOTA_PATTERN.test(errText)) {
         throw new UserAiQuotaExceededError();
+      }
+
+      if (!parsedJson) {
+        throw new UserAiUnavailableError("Invalid Workers AI JSON response", "bad-response");
       }
 
       if (!response.ok) {

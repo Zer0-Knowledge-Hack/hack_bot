@@ -9,6 +9,7 @@ import type {
   UserAiConnectTokenRepo,
   UserAiConnectionRepo,
 } from "../../domain/ports";
+import { aiConnectPageCopy } from "../telegram/copy";
 
 const CONNECT_TOKEN_TTL_MS = 10 * 60_000;
 const ACCOUNT_ID_PATTERN = /^[a-f0-9]{32}$/i;
@@ -126,7 +127,7 @@ export function aiConnectFormPage(): Response {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Conectar Workers AI</title>
+<title>${escapeHtmlAttr(aiConnectPageCopy.formTitle)}</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 480px; margin: 2rem auto; padding: 0 1rem; color: #111; }
   label { display: block; margin-top: 1rem; font-weight: 600; }
@@ -137,16 +138,16 @@ export function aiConnectFormPage(): Response {
 </style>
 </head>
 <body>
-  <h1>Conectar Cloudflare Workers AI</h1>
-  <p class="warn">Este enlace de un solo uso vincula estas credenciales únicamente con la cuenta de Telegram que ejecutó <strong>/ai connect</strong>. No abras enlaces compartidos por otras personas.</p>
-  <p class="hint">Tus credenciales se cifran con AES-GCM y nunca pasan por Telegram. Usa un token con permisos de <strong>Workers AI (Read + Edit)</strong>.</p>
+  <h1>${escapeHtmlAttr(aiConnectPageCopy.formHeading)}</h1>
+  <p class="warn">${escapeHtmlAttr(aiConnectPageCopy.formWarning)}</p>
+  <p class="hint">${escapeHtmlAttr(aiConnectPageCopy.formHint)}</p>
   <form method="POST" action="/ai/connect" autocomplete="off">
     <input id="token" type="hidden" name="token" value="">
-    <label for="account_id">Cloudflare Account ID (32 caracteres hex)</label>
+    <label for="account_id">${escapeHtmlAttr(aiConnectPageCopy.accountIdLabel)}</label>
     <input id="account_id" name="account_id" type="text" required minlength="32" maxlength="32" autocomplete="off" spellcheck="false">
-    <label for="api_token">Workers AI API Token</label>
+    <label for="api_token">${escapeHtmlAttr(aiConnectPageCopy.apiTokenLabel)}</label>
     <input id="api_token" name="api_token" type="password" required minlength="10" autocomplete="new-password">
-    <button type="submit">Guardar credenciales</button>
+    <button type="submit">${escapeHtmlAttr(aiConnectPageCopy.submitButton)}</button>
   </form>
   <script>
     (function () {

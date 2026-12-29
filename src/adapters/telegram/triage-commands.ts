@@ -41,6 +41,7 @@ import {
   utf8ByteLength,
 } from "../../domain/triage/memory";
 import { sanitizeReviewComment } from "../../domain/triage/sanitizer";
+import { MAX_TRIAGE_DRAFT_CHARS } from "../../domain/usecases/run-pr-triage";
 import { submitPrReview } from "../../domain/usecases/submit-pr-review";
 import type { GithubUserAccounts } from "../github/user-oauth";
 import type { UserAiOnboarding } from "../http/ai-connect-page";
@@ -434,7 +435,10 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       const paths = normalizeExtraSensitivePaths(rawPaths.split(/[,\s]+/));
       await deps.triageMemoryRepo.saveRepoRules(teamId, repo, paths, deps.clock.now());
       await ctx.reply(
-        triageCommandCopy.pathsUpdated(repo, paths.join(", ") || "(ninguna)"),
+        triageCommandCopy.pathsUpdated(
+          repo,
+          paths.join(", ") || triageCommandCopy.pathsNone,
+        ),
       );
       return;
     }
@@ -653,7 +657,10 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         if (messageId !== undefined) {
           await deps.chatPublisher.clearButtons(chatId, messageId).catch(() => {});
         }
-        const actionLabel = result.event === "APPROVE" ? "Aprobación enviada" : "Cambios solicitados";
+        const actionLabel =
+          result.event === "APPROVE"
+            ? triageCommandCopy.actionApproved
+            : triageCommandCopy.actionRequestedChanges;
         await deps.chatPublisher.post(
           chatId,
           null,
@@ -737,7 +744,10 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       return;
     }
 
-    const sanitized = sanitizeReviewComment(text);
+    const sanitized = fitTelegramLimit(
+      sanitizeReviewComment(text),
+      MAX_TRIAGE_DRAFT_CHARS,
+    );
     if (!sanitized) {
       await ctx.reply(triageCommandCopy.draftEmptyAfterSanitize);
       return;

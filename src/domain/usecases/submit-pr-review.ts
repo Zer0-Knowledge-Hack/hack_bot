@@ -102,6 +102,7 @@ export async function submitPrReview(
     throw new VerdictStaleError("Verdict is no longer active", "submitted");
   }
 
+  let postedToGithub = false;
   try {
     // Re-fetch current PR head_sha from GitHub before posting.
     const currentHeadSha = await deps.githubUserReviewClient.getPullRequestHeadSha(
@@ -127,6 +128,7 @@ export async function submitPrReview(
       event: input.event,
       body: sanitizedBody,
     });
+    postedToGithub = true;
 
     await deps.verdictRepo.markSubmitted(verdict.id, input.telegramUserId, now);
 
@@ -139,7 +141,10 @@ export async function submitPrReview(
       body: sanitizedBody,
     };
   } catch (err) {
-    if (!(err instanceof VerdictStaleError)) {
+    // Only release the `submitting` claim if GitHub has NOT already accepted
+    // the review; otherwise releasing back to `active` would allow a retry to
+    // post a duplicate review.
+    if (!postedToGithub && !(err instanceof VerdictStaleError)) {
       await deps.verdictRepo.releaseSubmitting(verdict.id, input.telegramUserId, now);
     }
     throw err;

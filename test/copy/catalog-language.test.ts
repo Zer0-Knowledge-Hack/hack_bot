@@ -11,11 +11,13 @@ import {
   triageCopy,
 } from "../../src/domain/copy";
 import {
+  aiConnectPageCopy,
   commonCopy,
   clickupCopy,
   clickupPageCopy,
   dataChannelCopy,
   digestCopy,
+  githubCallbackPageCopy,
   hackathonCopy,
   joinCopy,
   participateButton,
@@ -110,6 +112,8 @@ const CATALOGS: Array<[string, Catalog]> = [
   ],
   ["triageCopy", triageCopy as unknown as Catalog],
   ["triageCommandCopy", triageCommandCopy as unknown as Catalog],
+  ["aiConnectPageCopy", aiConnectPageCopy as unknown as Catalog],
+  ["githubCallbackPageCopy", githubCallbackPageCopy as unknown as Catalog],
 ];
 
 describe("copy catalogs are Spanish", () => {

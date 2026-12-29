@@ -25,6 +25,7 @@ import { announceTrackerEvent } from "./domain/usecases/announce-tracker-event";
 import { aiConnectFormPage, aiConnectResultPage } from "./adapters/http/ai-connect-page";
 import { clickupCallbackPage } from "./adapters/http/clickup-callback-page";
 import { githubCallbackPage } from "./adapters/http/github-callback-page";
+import { aiConnectPageCopy } from "./adapters/telegram/copy";
 import { ConfigError } from "./config-error";
 import type { Logger } from "./domain/ports";
 import {
@@ -68,7 +69,11 @@ app.get("/ai/connect", async (c) => {
       outcome: "error",
       errorCode: err instanceof Error ? err.name : "UnknownError",
     });
-    return aiConnectResultPage(500, "Error interno", "No se pudo cargar el formulario.");
+    return aiConnectResultPage(
+      500,
+      aiConnectPageCopy.internalErrorTitle,
+      aiConnectPageCopy.formLoadErrorBody,
+    );
   }
 });
 
@@ -91,23 +96,23 @@ app.post("/ai/connect", aiConnectBodyLimit, async (c) => {
       logger.log({ event: "ai-connect-submit", outcome: "refused", reason: "invalid-token" });
       return aiConnectResultPage(
         400,
-        "Enlace inválido o expirado",
-        "El enlace expiró o ya fue utilizado. Ejecuta /ai connect en el chat privado para generar uno nuevo.",
+        aiConnectPageCopy.invalidTokenTitle,
+        aiConnectPageCopy.invalidTokenBody,
       );
     }
     if (result.kind === "invalid-input") {
       logger.log({ event: "ai-connect-submit", outcome: "refused", reason: result.reason });
       return aiConnectResultPage(
         400,
-        "Credenciales con formato inválido",
-        "Verifica que el Account ID tenga 32 caracteres hexadecimales y el API Token sea válido.",
+        aiConnectPageCopy.invalidInputTitle,
+        aiConnectPageCopy.invalidInputBody,
       );
     }
     logger.log({ event: "ai-connect-submit", outcome: "ok" });
     return aiConnectResultPage(
       200,
-      "Workers AI conectado",
-      "Tus credenciales se guardaron cifradas. Ya puedes cerrar esta pestaña y volver a Telegram.",
+      aiConnectPageCopy.connectedTitle,
+      aiConnectPageCopy.connectedBody,
     );
   } catch (err) {
     logger.log({
@@ -115,7 +120,11 @@ app.post("/ai/connect", aiConnectBodyLimit, async (c) => {
       outcome: "error",
       errorCode: err instanceof Error ? err.name : "UnknownError",
     });
-    return aiConnectResultPage(500, "Error interno", "No se pudieron guardar las credenciales.");
+    return aiConnectResultPage(
+      500,
+      aiConnectPageCopy.internalErrorTitle,
+      aiConnectPageCopy.saveErrorBody,
+    );
   }
 });
 

@@ -36,6 +36,11 @@ export const PR_TRIAGE_MODEL_FALLBACK = "@cf/qwen/qwen3-30b-a3b-fp8";
 export const PR_TRIAGE_VERDICT_TTL_MS = 24 * 60 * 60 * 1000;
 export const PR_TRIAGE_LLM_TIMEOUT_MS = 45_000;
 export const PR_TRIAGE_RETRY_DELAY_S = 15;
+// Stored summary and drafted comment are bounded so the DM always displays the
+// exact full draft that Approve / Request changes submits, plus the PR URL,
+// within Telegram's 4096-character limit.
+export const MAX_TRIAGE_SUMMARY_CHARS = 900;
+export const MAX_TRIAGE_DRAFT_CHARS = 2400;
 
 export interface RunPrTriageDeps {
   githubPrReader: GithubPrReader;
@@ -351,8 +356,11 @@ export async function runPrTriage(
     telegramUserId: message.telegramUserId,
     status: "active",
     verdict: parsed.verdict,
-    summary: sanitizeReviewComment(parsed.summary),
-    draftedComment: sanitizeReviewComment(parsed.draftedComment),
+    summary: fitTelegramLimit(sanitizeReviewComment(parsed.summary), MAX_TRIAGE_SUMMARY_CHARS),
+    draftedComment: fitTelegramLimit(
+      sanitizeReviewComment(parsed.draftedComment),
+      MAX_TRIAGE_DRAFT_CHARS,
+    ),
     pendingEdit: false,
     dmMessageId: null,
     expiresAt: now + PR_TRIAGE_VERDICT_TTL_MS,

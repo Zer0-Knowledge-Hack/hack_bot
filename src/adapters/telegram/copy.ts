@@ -430,4 +430,39 @@ export const triageCommandCopy = {
     "El comentario quedó vacío tras limpiar atribución. Envía un comentario válido.",
   draftUpdated: (repo: string, prNumber: number | string, shortSha: string, comment: string) =>
     `Borrador actualizado para ${repo}#${prNumber} (SHA ${shortSha}):\n\n${comment}`,
+  pathsNone: "(ninguna)",
+  actionApproved: "Aprobación enviada",
+  actionRequestedChanges: "Cambios solicitados",
+};
+
+export const aiConnectPageCopy = {
+  formTitle: "Conectar Workers AI",
+  formHeading: "Conectar Cloudflare Workers AI",
+  formWarning:
+    "Este enlace de un solo uso vincula estas credenciales únicamente con la cuenta de Telegram que ejecutó /ai connect. No abras enlaces compartidos por otras personas.",
+  formHint:
+    "Tus credenciales se cifran con AES-GCM y nunca pasan por Telegram. Usa un token con permisos de Workers AI (Read + Edit).",
+  accountIdLabel: "Cloudflare Account ID (32 caracteres hex)",
+  apiTokenLabel: "Workers AI API Token",
+  submitButton: "Guardar credenciales",
+  invalidTokenTitle: "Enlace inválido o expirado",
+  invalidTokenBody:
+    "El enlace expiró o ya fue utilizado. Ejecuta /ai connect en el chat privado para generar uno nuevo.",
+  invalidInputTitle: "Credenciales con formato inválido",
+  invalidInputBody:
+    "Verifica que el Account ID tenga 32 caracteres hexadecimales y el API Token sea válido.",
+  connectedTitle: "Workers AI conectado",
+  connectedBody:
+    "Tus credenciales se guardaron cifradas. Ya puedes cerrar esta pestaña y volver a Telegram.",
+  internalErrorTitle: "Error interno",
+  formLoadErrorBody: "No se pudo cargar el formulario.",
+  saveErrorBody: "No se pudieron guardar las credenciales.",
+};
+
+export const githubCallbackPageCopy = {
+  connectedTitle: "GitHub conectado",
+  sendCode: "Envía este código en el chat privado con el bot para completar la conexión:",
+  failedTitle: "No se pudo conectar GitHub",
+  failedBody:
+    "El enlace expiró o ya fue utilizado. Vuelve a ejecutar /github connect en el chat privado.",
 };

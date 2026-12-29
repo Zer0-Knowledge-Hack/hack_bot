@@ -18,12 +18,14 @@ In your GitHub organization (**Settings → Developer settings → GitHub Apps �
 
 ### Repository Permissions (Exact Minimum)
 
-Grant **Read-only** access to the following two permissions (leave everything else **No access**):
+Grant **Read-only** access to the following four permissions (leave everything else **No access**):
 
-| Permission | Access |
-|---|---|
-| **Issues** (`issues`) | Read-only |
-| **Pull requests** (`pull_requests`) | Read-only |
+| Permission | Access | Used By |
+|---|---|---|
+| **Issues** (`issues`) | Read-only | Phase 1 (`/pending`, daily digest) |
+| **Pull requests** (`pull_requests`) | Read-only | Phase 1 & Phase 3 (PR metadata & files) |
+| **Checks** (`checks`) | Read-only | Phase 3 (PR check-runs CI pre-filter) |
+| **Commit statuses** (`statuses`) | Read-only | Phase 3 (PR legacy commit status CI pre-filter) |
 
 - **Metadata** (`metadata: read`) is added automatically by GitHub.
 
