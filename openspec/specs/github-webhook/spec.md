@@ -49,7 +49,7 @@ The system MUST respond with a 2xx status to a `ping` event, once signature-veri
 
 ### Requirement: Unsupported Event or Action Ignored
 
-The system MUST acknowledge with a 2xx response and drop, without producing an alert, any event/action combination outside the supported set (`pull_request` opened, closed, review_requested; `issues` opened, closed).
+The system MUST acknowledge with a 2xx response and drop, without producing an alert, any event/action combination outside the supported set (`pull_request` opened, closed, reopened, review_requested, review_request_removed, synchronize, converted_to_draft, ready_for_review; `pull_request_review` submitted; `issues` opened, closed). Forum topic alerts are posted only for `pull_request` (`opened`, `closed`, `merged`, `reopened`, `review_requested`) and `issues` (`opened`, `closed`); lifecycle transitions (`synchronize`, `converted_to_draft`, `ready_for_review`, `review_request_removed`) and `pull_request_review` (`submitted`) update per-member review tracking without posting to the forum topic.
 
 #### Scenario: Unsupported event type
 

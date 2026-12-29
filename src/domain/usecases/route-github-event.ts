@@ -15,6 +15,11 @@ export interface RouteGithubEventDeps {
   repoTopicLinkRepo: RepoTopicLinkRepo;
   teamRepo: TeamRepo;
   alertSender: AlertSender;
+  // Optional hook invoked once org claim and repo link are verified, BEFORE
+  // sending any forum topic alert. Returning/throwing here lets callers
+  // persist review tracking state first so an infrastructure 500 never causes
+  // a duplicate topic alert on GitHub redelivery.
+  beforeTopicAlert?: (teamId: TeamId) => Promise<void>;
 }
 
 export type RouteGithubEventResult =
@@ -49,6 +54,10 @@ export async function routeGithubEvent(
   const link = await deps.repoTopicLinkRepo.get(teamId, event.repo);
   if (!link) {
     return { kind: "ignored", reason: "unlinked-repo" };
+  }
+
+  if (deps.beforeTopicAlert) {
+    await deps.beforeTopicAlert(teamId);
   }
 
   if (!shouldSendTopicAlert(event)) {

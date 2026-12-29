@@ -7,7 +7,7 @@ Multi-team Telegram "team secretary" bot running on **Cloudflare Workers**, **Ho
 | Area | Features |
 |------|----------|
 | **Teams & Profiles** | Multi-team registration (`/setup`, `/join`), role management (`/promote`, `/demote`), data channel binding (`/datachannel`), and AES-GCM-256 encrypted member profiles (`/profile`). |
-| **GitHub Alerts** | Org/repo linking to Telegram forum topics (`/linkrepo`, `/unlinkrepo`, `/repos`) and HMAC-verified `/github/webhook` delivery. |
+| **GitHub Alerts & Review DMs** | Org/repo linking to Telegram forum topics (`/linkrepo`, `/unlinkrepo`, `/repos`), HMAC-verified `/github/webhook` delivery (subscribe to **Pull requests**, **Pull request reviews**, and **Issues**), immediate per-member DM notifications for PR review requests (via `github_username`), and hourly 24h stale-review DM reminders. |
 | **Hackathon Analysis** | Async URL analysis (`/hackathon`, `/hackathons`, `/unlinkhackathon`) via Cloudflare Queues, static/Puppeteer page fetching, and Workers AI extraction. |
 | **Natural Language & Feedback Inbox** | Natural language intent routing, voice-note transcription via Workers AI Whisper STT, and D1-backed feedback capture, listing, synthesis, and archiving. |
 | **ClickUp** | Per-user account connection in private chat (`/clickup`, `/clickup_disconnect`), own open tasks (`/mytasks` or natural language, delivered in private), task creation with confirmation (`/task` or natural language), admin setup (`/clickup_workspace`, `/clickup_list`), and task notifications in a forum topic (`/clickup_notify`, `/clickup_notify_off`). |

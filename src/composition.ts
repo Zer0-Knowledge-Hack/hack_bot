@@ -250,6 +250,7 @@ export function buildBot(env: Env) {
     chatAdminChecker,
     githubOrgClaimRepo,
     repoTopicLinkRepo,
+    reviewNotificationRepo: createD1ReviewNotificationRepo(env.DB),
     hackathonAnalysisRepo: createD1HackathonAnalysisRepo(env.DB),
     analysisQuota: createD1AnalysisQuota(env.DB),
     analysisJobRepo: createD1AnalysisJobRepo(env.DB, clock),

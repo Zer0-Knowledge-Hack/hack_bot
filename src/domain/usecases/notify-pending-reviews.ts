@@ -43,14 +43,32 @@ export async function notifyPendingReviews(
   event: GithubEvent,
   deps: NotifyPendingReviewsDeps,
 ): Promise<NotifyPendingReviewsResult> {
+  const now = deps.clock.now();
+
+  if (event.kind === "pull_request_review") {
+    if (event.action !== "submitted" || !event.reviewer) {
+      return { kind: "ignored" };
+    }
+    const reviewerLogin = normalizeLogin(event.reviewer);
+    if (!reviewerLogin) {
+      return { kind: "ignored" };
+    }
+    await deps.reviewNotificationRepo.markReviewerResolved(
+      teamId,
+      event.repo,
+      event.number,
+      reviewerLogin,
+      now,
+    );
+    return { kind: "resolved" };
+  }
+
   if (event.kind !== "pull_request") {
     return { kind: "ignored" };
   }
 
-  const now = deps.clock.now();
-
   if (event.action === "review_requested") {
-    if (!event.reviewer) {
+    if (!event.reviewer || event.reviewerIsTeam) {
       return { kind: "ignored" };
     }
     const reviewerLogin = normalizeLogin(event.reviewer);
@@ -204,7 +222,7 @@ export async function notifyPendingReviews(
   }
 
   if (event.action === "review_request_removed") {
-    if (!event.reviewer) {
+    if (!event.reviewer || event.reviewerIsTeam) {
       return { kind: "ignored" };
     }
     const reviewerLogin = normalizeLogin(event.reviewer);
@@ -219,6 +237,23 @@ export async function notifyPendingReviews(
       now,
     );
     return { kind: "resolved" };
+  }
+
+  if (event.action === "reopened") {
+    await deps.reviewNotificationRepo.reopenPr(
+      teamId,
+      event.repo,
+      event.number,
+      event.draft === true,
+      now,
+      now,
+      {
+        ...(event.headSha !== undefined ? { headSha: event.headSha } : {}),
+        prTitle: event.title,
+        prUrl: event.url,
+      },
+    );
+    return { kind: "updated" };
   }
 
   if (event.action === "closed" || event.action === "merged") {
@@ -269,31 +304,31 @@ export async function remindStaleReviews(
   let failed = 0;
 
   for (const row of staleRows) {
-    const telegramUserId =
-      await deps.githubReviewerResolver.findTelegramUserIdByGithubLogin(
-        row.teamId,
-        row.reviewerLogin,
-      );
-    if (telegramUserId === null) {
-      skippedUnmapped += 1;
-      continue;
-    }
-
-    const hoursOpen = Math.max(
-      1,
-      Math.floor((now - row.requestedAt) / (60 * 60 * 1000)),
-    );
-    const url = row.prUrl || `https://github.com/${row.repo}/pull/${row.prNumber}`;
-    const title = row.prTitle || `#${row.prNumber}`;
-    const text = formatStaleReviewReminderDm({
-      repo: row.repo,
-      prNumber: row.prNumber,
-      title,
-      url,
-      hoursOpen,
-    });
-
     try {
+      const telegramUserId =
+        await deps.githubReviewerResolver.findTelegramUserIdByGithubLogin(
+          row.teamId,
+          row.reviewerLogin,
+        );
+      if (telegramUserId === null) {
+        skippedUnmapped += 1;
+        continue;
+      }
+
+      const hoursOpen = Math.max(
+        1,
+        Math.floor((now - row.requestedAt) / (60 * 60 * 1000)),
+      );
+      const url = row.prUrl || `https://github.com/${row.repo}/pull/${row.prNumber}`;
+      const title = row.prTitle || `#${row.prNumber}`;
+      const text = formatStaleReviewReminderDm({
+        repo: row.repo,
+        prNumber: row.prNumber,
+        title,
+        url,
+        hoursOpen,
+      });
+
       await deps.chatPublisher.post(telegramUserId, null, text);
       await deps.reviewNotificationRepo.markNotified(
         row.teamId,
@@ -312,10 +347,15 @@ export async function remindStaleReviews(
           errorCode: "PublishFailed",
           reason: err.failureClass,
         });
-        failed += 1;
-        continue;
+      } else {
+        deps.logger.log({
+          event: "stale-review-reminder",
+          teamId: row.teamId,
+          outcome: "error",
+          errorCode: err instanceof Error ? err.name : "UnknownError",
+        });
       }
-      throw err;
+      failed += 1;
     }
   }
 

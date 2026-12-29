@@ -34,6 +34,7 @@ import type {
   NlConfirmationRepo,
   ProfileRepo,
   RepoTopicLinkRepo,
+  ReviewNotificationRepo,
   SpeechToText,
   TeamRepo,
 } from "../../domain/ports";
@@ -90,6 +91,7 @@ export interface CommandDeps extends HackathonCommandDeps {
   chatAdminChecker: ChatAdminChecker;
   githubOrgClaimRepo: GithubOrgClaimRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
+  reviewNotificationRepo?: ReviewNotificationRepo;
   clock: Clock;
   idGen: IdGen;
   logger: Logger;

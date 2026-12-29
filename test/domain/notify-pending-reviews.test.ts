@@ -228,6 +228,107 @@ describe("notifyPendingReviews", () => {
     expect(result).toEqual({ kind: "send-failed", failureClass: "rejected" });
     expect(deps.reviewNotificationRepo.rows[0]?.lastNotifiedAt).toBeNull();
   });
+
+  it("ignores team review requests (reviewerIsTeam: true) without tracking or sending DM", async () => {
+    const deps = makeDeps();
+
+    const result = await notifyPendingReviews(
+      teamId,
+      makePrEvent({ reviewer: "alice", reviewerIsTeam: true }),
+      deps,
+    );
+
+    expect(result).toEqual({ kind: "ignored" });
+    expect(deps.reviewNotificationRepo.rows).toHaveLength(0);
+    expect(deps.chatPublisher.posted).toHaveLength(0);
+  });
+
+  it("marks reviewer resolved when pull_request_review:submitted arrives", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent({ reviewer: "alice" }), deps);
+    await notifyPendingReviews(teamId, makePrEvent({ reviewer: "bob" }), deps);
+
+    const result = await notifyPendingReviews(
+      teamId,
+      makePrEvent({
+        kind: "pull_request_review",
+        action: "submitted",
+        reviewer: "alice",
+      }),
+      deps,
+    );
+
+    expect(result).toEqual({ kind: "resolved" });
+    expect(
+      deps.reviewNotificationRepo.rows.find((r) => r.reviewerLogin === "alice")?.state,
+    ).toBe("resolved");
+    expect(
+      deps.reviewNotificationRepo.rows.find((r) => r.reviewerLogin === "bob")?.state,
+    ).toBe("pending");
+  });
+
+  it("restores closed rows to pending on reopened while keeping resolved rows resolved", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent({ reviewer: "alice" }), deps);
+    await notifyPendingReviews(teamId, makePrEvent({ reviewer: "bob" }), deps);
+    // Alice submits review (resolved), then PR is closed (bob becomes closed)
+    await notifyPendingReviews(
+      teamId,
+      makePrEvent({ kind: "pull_request_review", action: "submitted", reviewer: "alice" }),
+      deps,
+    );
+    await notifyPendingReviews(
+      teamId,
+      makePrEvent({ action: "closed", reviewer: undefined }),
+      deps,
+    );
+
+    deps.clock.advance(48 * HOUR_MS);
+    const result = await notifyPendingReviews(
+      teamId,
+      makePrEvent({ action: "reopened", headSha: "sha-reopened", draft: false, reviewer: undefined }),
+      deps,
+    );
+
+    expect(result).toEqual({ kind: "updated" });
+    const alice = deps.reviewNotificationRepo.rows.find((r) => r.reviewerLogin === "alice");
+    const bob = deps.reviewNotificationRepo.rows.find((r) => r.reviewerLogin === "bob");
+    expect(alice?.state).toBe("resolved");
+    expect(bob).toMatchObject({
+      state: "pending",
+      headSha: "sha-reopened",
+      isDraft: false,
+      requestedAt: deps.clock.now(),
+    });
+  });
+
+  it("resets requestedAt and lastNotifiedAt on draft -> ready so draft time does not count toward 24h stale threshold", async () => {
+    const deps = makeDeps();
+    // Alice notified when PR is initially ready
+    await notifyPendingReviews(teamId, makePrEvent({ reviewer: "alice", draft: false }), deps);
+    // PR converted to draft and sits in draft for 48 hours
+    deps.clock.advance(HOUR_MS);
+    await notifyPendingReviews(
+      teamId,
+      makePrEvent({ action: "converted_to_draft", draft: true, reviewer: undefined }),
+      deps,
+    );
+    deps.clock.advance(48 * HOUR_MS);
+    await notifyPendingReviews(
+      teamId,
+      makePrEvent({ action: "ready_for_review", draft: false, reviewer: undefined }),
+      deps,
+    );
+
+    // Immediately after becoming ready: NOT stale
+    const rightAfterReady = await remindStaleReviews(deps);
+    expect(rightAfterReady).toEqual({ checked: 0, sent: 0, skippedUnmapped: 0, failed: 0 });
+
+    // 24h after becoming ready: NOW stale
+    deps.clock.advance(STALE_REVIEW_THRESHOLD_MS);
+    const after24h = await remindStaleReviews(deps);
+    expect(after24h).toEqual({ checked: 1, sent: 1, skippedUnmapped: 0, failed: 0 });
+  });
 });
 
 describe("remindStaleReviews", () => {
@@ -318,6 +419,36 @@ describe("remindStaleReviews", () => {
         outcome: "error",
         errorCode: "PublishFailed",
         reason: "rate-limited",
+      },
+    ]);
+  });
+
+  it("isolates non-PublishFailedError exceptions per row so remaining reminders still send", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent({ reviewer: "alice" }), deps);
+    await notifyPendingReviews(teamId, makePrEvent({ reviewer: "bob" }), deps);
+    deps.clock.advance(STALE_REVIEW_THRESHOLD_MS);
+
+    const flakyResolver = {
+      findTelegramUserIdByGithubLogin: async (tId: typeof teamId, login: string) => {
+        if (login === "alice") throw new Error("D1 transient error");
+        return deps.githubReviewerResolver.findTelegramUserIdByGithubLogin(tId, login);
+      },
+    };
+
+    const result = await remindStaleReviews({
+      ...deps,
+      githubReviewerResolver: flakyResolver,
+    });
+
+    expect(result).toEqual({ checked: 2, sent: 1, skippedUnmapped: 0, failed: 1 });
+    expect(deps.chatPublisher.posted.at(-1)?.chatId).toBe(1002);
+    expect(deps.logger.entries).toEqual([
+      {
+        event: "stale-review-reminder",
+        teamId,
+        outcome: "error",
+        errorCode: "Error",
       },
     ]);
   });

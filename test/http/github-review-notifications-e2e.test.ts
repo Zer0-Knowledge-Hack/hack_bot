@@ -63,7 +63,7 @@ async function seedFixture(opts: {
     .run();
 }
 
-async function postGithub(body: unknown) {
+async function postGithub(body: unknown, githubEvent = "pull_request") {
   const raw = JSON.stringify(body);
   const signature = `sha256=${await signHex(raw, GITHUB_WEBHOOK_SECRET)}`;
   return app.request(
@@ -73,7 +73,7 @@ async function postGithub(body: unknown) {
       headers: {
         "content-type": "application/json",
         "X-Hub-Signature-256": signature,
-        "X-GitHub-Event": "pull_request",
+        "X-GitHub-Event": githubEvent,
       },
       body: raw,
     },
@@ -115,10 +115,16 @@ describe("GitHub PR review notifications — webhook + scheduled E2E", () => {
     expect(res1.status).toBe(200);
     const sends1 = calls.filter((c) => c.method === "sendMessage");
     expect(sends1).toHaveLength(2);
-    expect(sends1[0]?.body).toMatchObject({ chat_id: 750_001, message_thread_id: 333 });
-    expect(sends1[1]?.body).toMatchObject({ chat_id: 950_001 });
-    expect((sends1[1]?.body as { message_thread_id?: number }).message_thread_id).toBeUndefined();
-    expect((sends1[1]?.body as { text: string }).text).toContain("Ship Phase 2");
+    const topicMsg = sends1.find(
+      (c) => (c.body as { chat_id: number }).chat_id === 750_001,
+    );
+    const dmMsg = sends1.find(
+      (c) => (c.body as { chat_id: number }).chat_id === 950_001,
+    );
+    expect(topicMsg?.body).toMatchObject({ chat_id: 750_001, message_thread_id: 333 });
+    expect(dmMsg?.body).toMatchObject({ chat_id: 950_001 });
+    expect((dmMsg?.body as { message_thread_id?: number }).message_thread_id).toBeUndefined();
+    expect((dmMsg?.body as { text: string }).text).toContain("Ship Phase 2");
 
     // 2. synchronize -> updates head_sha in D1, sends NO topic alert and NO DM
     const res2 = await postGithub({
@@ -219,5 +225,66 @@ describe("GitHub PR review notifications — webhook + scheduled E2E", () => {
       env as unknown as Env,
     );
     expect(calls.filter((c) => c.method === "sendMessage")).toHaveLength(1);
+  });
+
+  it("marks reviewer resolved on pull_request_review:submitted without posting to the forum topic", async () => {
+    const calls = stubTelegramApi();
+    const repo = "p2-e2e-org-3/web";
+    await seedFixture({
+      teamId: "p2-e2e-team-3",
+      chatId: 750_003,
+      org: "p2-e2e-org-3",
+      repo,
+      threadId: 555,
+      memberId: "p2-mem-3",
+      membershipId: "p2-ms-3",
+      telegramUserId: 950_003,
+      githubUsername: "reviewer-dave",
+    });
+
+    await postGithub({
+      action: "review_requested",
+      number: 5,
+      sender: { login: "author-bob" },
+      repository: { full_name: repo },
+      requested_reviewer: { login: "reviewer-dave" },
+      pull_request: {
+        title: "Review me",
+        html_url: `https://github.com/${repo}/pull/5`,
+        merged: false,
+        draft: false,
+        head: { sha: "sha-5" },
+      },
+    });
+    const sendCountAfterRequest = calls.filter((c) => c.method === "sendMessage").length;
+    expect(sendCountAfterRequest).toBe(2);
+
+    const reviewRes = await postGithub(
+      {
+        action: "submitted",
+        sender: { login: "reviewer-dave" },
+        repository: { full_name: repo },
+        review: { user: { login: "reviewer-dave" } },
+        pull_request: {
+          number: 5,
+          title: "Review me",
+          html_url: `https://github.com/${repo}/pull/5`,
+          draft: false,
+          head: { sha: "sha-5" },
+        },
+      },
+      "pull_request_review",
+    );
+
+    expect(reviewRes.status).toBe(200);
+    // No topic alert or DM sent on review submission
+    expect(calls.filter((c) => c.method === "sendMessage")).toHaveLength(sendCountAfterRequest);
+
+    const row = await env.DB.prepare(
+      "SELECT state FROM github_review_notifications WHERE team_id = ? AND repo = ? AND pr_number = ? AND reviewer_login = ?",
+    )
+      .bind("p2-e2e-team-3", repo, 5, "reviewer-dave")
+      .first<{ state: string }>();
+    expect(row?.state).toBe("resolved");
   });
 });

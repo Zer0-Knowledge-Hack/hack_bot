@@ -33,11 +33,11 @@ Adapters (src/adapters/)
 |------------|---------|---------|
 | `GET /health` | HTTP | Health check (`{ status: "ok" }`). |
 | `POST /telegram/webhook` | Telegram Bot API | Verifies `X-Telegram-Bot-Api-Secret-Token` in constant time, builds the bot via `buildBot(env)`, and dispatches updates to grammY. |
-| `POST /github/webhook` | GitHub Org/Repo Webhook | Verifies `X-Hub-Signature-256` HMAC, maps allowlisted events, and routes alerts to linked Telegram forum topics. |
+| `POST /github/webhook` | GitHub Org/Repo Webhook | Verifies `X-Hub-Signature-256` HMAC, maps allowlisted `pull_request`, `pull_request_review`, and `issues` events, tracks per-member PR review requests (with immediate reviewer DMs), and routes topic alerts to linked Telegram forum topics. |
 | `GET /clickup/callback` | Browser | Spends the link's single-use `state`, exchanges the authorization code and shows a confirmation code. |
 | `POST /clickup/webhook` | ClickUp Webhook | Picks the webhook by `webhook_id`, verifies `X-Signature` (HMAC-SHA256 of the raw body) with its secret, and posts task notices to the configured topic. |
 | `queue()` | `hackathon-analysis` Queue | Consumes queued hackathon URL analysis jobs (`max_batch_size: 1`, `max_concurrency: 1`, `max_retries: 5`) with D1 lease/quota management. |
-| `scheduled()` | Hourly UTC Cron (`0 * * * *`) | Runs `runDailyDigest` for teams whose configured `hour_utc` matches the current UTC hour, enforcing per-user opt-out and once-per-UTC-day delivery idempotency. |
+| `scheduled()` | Hourly UTC Cron (`0 * * * *`) | Runs `runDailyDigest` (for teams whose configured `hour_utc` matches the current UTC hour, enforcing per-user opt-out and once-per-UTC-day delivery idempotency) and 24h stale PR review reminders (`remindStaleReviews`) independently. |
 
 ## Cloudflare Bindings (`wrangler.jsonc` & `src/env.ts`)
 
@@ -72,6 +72,7 @@ SQL migrations live in `migrations/` and are applied sequentially:
 12. `0012_clickup_lookup_failures.sql` — `clickup_connections.clickup_lookup_failed_at`, when reading that id last failed.
 13. `0013_clickup_follows.sql` — `clickup_follows`, per-team ClickUp folder/list/event notification selection.
 14. `0014_digest_settings.sql` — `team_digest_settings`, `user_digest_preferences`, and `digest_deliveries` for daily DM digests.
+15. `0015_github_review_notifications.sql` — `github_review_notifications`, tracking pending PR review requests, `head_sha`, draft state, and 24h stale-reminder cooldowns.
 
 ## ClickUp
 

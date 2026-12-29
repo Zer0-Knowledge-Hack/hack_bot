@@ -102,6 +102,7 @@ export const GITHUB_ALERT_HEADERS: Readonly<
   "pull_request:converted_to_draft": "PR pasado a borrador",
   "pull_request:ready_for_review": "PR listo para revisión",
   "pull_request:review_request_removed": "Solicitud de revisión retirada",
+  "pull_request:submitted": "Revisión enviada",
   "issues:opened": "Issue abierto",
   "issues:closed": "Issue cerrado",
   "issues:merged": "Issue fusionado",
@@ -111,6 +112,17 @@ export const GITHUB_ALERT_HEADERS: Readonly<
   "issues:converted_to_draft": "Issue pasado a borrador",
   "issues:ready_for_review": "Issue listo para revisión",
   "issues:review_request_removed": "Solicitud de revisión retirada",
+  "issues:submitted": "Revisión enviada",
+  "pull_request_review:opened": "Revisión abierta",
+  "pull_request_review:closed": "Revisión cerrada",
+  "pull_request_review:merged": "Revisión fusionada",
+  "pull_request_review:review_requested": "Revisión solicitada",
+  "pull_request_review:synchronize": "Revisión actualizada",
+  "pull_request_review:reopened": "Revisión reabierta",
+  "pull_request_review:converted_to_draft": "Revisión pasada a borrador",
+  "pull_request_review:ready_for_review": "Revisión lista",
+  "pull_request_review:review_request_removed": "Solicitud de revisión retirada",
+  "pull_request_review:submitted": "Revisión enviada",
 };
 
 export const githubCopy = {

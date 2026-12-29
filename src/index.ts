@@ -265,7 +265,32 @@ app.post("/github/webhook", async (c) => {
 
   let result: Awaited<ReturnType<typeof routeGithubEvent>>;
   try {
-    result = await routeGithubEvent(event, buildGithubRouter(c.env));
+    const routerDeps = buildGithubRouter(c.env);
+    const shouldTrackReviews =
+      event.kind === "pull_request" || event.kind === "pull_request_review";
+    result = await routeGithubEvent(event, {
+      ...routerDeps,
+      ...(shouldTrackReviews
+        ? {
+            beforeTopicAlert: async (teamId) => {
+              const reviewResult = await notifyPendingReviews(
+                teamId,
+                event,
+                buildGithubReviewNotifier(c.env),
+              );
+              if (reviewResult.kind === "send-failed") {
+                logger.log({
+                  event: "github-review-dm",
+                  teamId,
+                  outcome: "error",
+                  errorCode: "PublishFailed",
+                  reason: reviewResult.failureClass,
+                });
+              }
+            },
+          }
+        : {}),
+    });
   } catch (err) {
     // Unexpected failure (e.g. D1) — design.md "GitHub route status
     // policy": 500, logged by error name only, so the delivery stays
@@ -298,33 +323,6 @@ app.post("/github/webhook", async (c) => {
       errorCode: "AlertSendFailed",
       reason: result.failureClass,
     });
-  }
-
-  if (event.kind === "pull_request") {
-    try {
-      const reviewResult = await notifyPendingReviews(
-        result.teamId,
-        event,
-        buildGithubReviewNotifier(c.env),
-      );
-      if (reviewResult.kind === "send-failed") {
-        logger.log({
-          event: "github-review-dm",
-          teamId: result.teamId,
-          outcome: "error",
-          errorCode: "PublishFailed",
-          reason: reviewResult.failureClass,
-        });
-      }
-    } catch (err) {
-      logger.log({
-        event: "github-review-dm",
-        teamId: result.teamId,
-        outcome: "error",
-        errorCode: err instanceof Error ? err.name : "UnknownError",
-      });
-      return c.text("Internal Server Error", 500);
-    }
   }
 
   return c.text("ok", 200);
@@ -445,8 +443,8 @@ export function createScheduledHandler(
         const result = await remindStaleReviews(buildStaleReminderDeps(env));
         handlerLogger.log({
           event: "stale-review-reminder",
-          outcome: "ok",
-          reason: `sent:${result.sent}`,
+          outcome: result.failed > 0 ? "error" : "ok",
+          reason: `sent:${result.sent},failed:${result.failed},skipped:${result.skippedUnmapped}`,
         });
       } catch (err) {
         handlerLogger.log({

@@ -23,6 +23,7 @@ const SUPPORTED_PR_ACTIONS = new Set([
   "review_request_removed",
 ]);
 const SUPPORTED_ISSUE_ACTIONS = new Set(["opened", "closed"]);
+const SUPPORTED_PR_REVIEW_ACTIONS = new Set(["submitted"]);
 
 interface RawPayload {
   action?: unknown;
@@ -30,12 +31,14 @@ interface RawPayload {
   sender?: { login?: unknown };
   repository?: { full_name?: unknown };
   pull_request?: {
+    number?: unknown;
     title?: unknown;
     html_url?: unknown;
     merged?: unknown;
     draft?: unknown;
     head?: { sha?: unknown };
   };
+  review?: { user?: { login?: unknown } };
   issue?: { number?: unknown; title?: unknown; html_url?: unknown };
   requested_reviewer?: { login?: unknown };
   requested_team?: { slug?: unknown };
@@ -49,7 +52,11 @@ export function mapGithubEvent(
   githubEventType: string,
   payload: unknown,
 ): GithubEvent | null {
-  if (githubEventType !== "pull_request" && githubEventType !== "issues") {
+  if (
+    githubEventType !== "pull_request" &&
+    githubEventType !== "issues" &&
+    githubEventType !== "pull_request_review"
+  ) {
     return null;
   }
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
@@ -68,8 +75,14 @@ export function mapGithubEvent(
   const org = repo.slice(0, repo.indexOf("/"));
 
   const action = asString(raw.action);
-  // Only pull_request carries a root `number`; issues nest it in `issue`.
-  const rawNumber = githubEventType === "issues" ? raw.issue?.number : raw.number;
+  // Only pull_request carries a root `number`; issues nest it in `issue` and
+  // pull_request_review nests it in `pull_request`.
+  const rawNumber =
+    githubEventType === "issues"
+      ? raw.issue?.number
+      : githubEventType === "pull_request_review"
+        ? raw.pull_request?.number
+        : raw.number;
   const number = typeof rawNumber === "number" ? rawNumber : null;
   const actor = asString(raw.sender?.login);
   if (action === null || number === null || actor === null) return null;
@@ -79,6 +92,7 @@ export function mapGithubEvent(
   let title: string | null;
   let url: string | null;
   let reviewer: string | undefined;
+  let reviewerIsTeam: boolean | undefined;
   let headSha: string | undefined;
   let draft: boolean | undefined;
 
@@ -93,13 +107,25 @@ export function mapGithubEvent(
       resolvedAction = raw.pull_request?.merged === true ? "merged" : "closed";
     } else if (action === "review_requested" || action === "review_request_removed") {
       resolvedAction = action;
-      reviewer =
-        asString(raw.requested_reviewer?.login) ??
-        asString(raw.requested_team?.slug) ??
-        undefined;
+      const individualReviewer = asString(raw.requested_reviewer?.login);
+      const teamSlug = asString(raw.requested_team?.slug);
+      if (individualReviewer !== null) {
+        reviewer = individualReviewer;
+      } else if (teamSlug !== null) {
+        reviewer = teamSlug;
+        reviewerIsTeam = true;
+      }
     } else {
       resolvedAction = action as GithubEventAction;
     }
+  } else if (kind === "pull_request_review") {
+    if (!SUPPORTED_PR_REVIEW_ACTIONS.has(action)) return null;
+    resolvedAction = "submitted";
+    title = asString(raw.pull_request?.title);
+    url = asString(raw.pull_request?.html_url);
+    headSha = asString(raw.pull_request?.head?.sha) ?? undefined;
+    draft = typeof raw.pull_request?.draft === "boolean" ? raw.pull_request.draft : undefined;
+    reviewer = asString(raw.review?.user?.login) ?? actor;
   } else {
     if (!SUPPORTED_ISSUE_ACTIONS.has(action)) return null;
     resolvedAction = action as GithubEventAction;
@@ -119,6 +145,7 @@ export function mapGithubEvent(
     url,
     actor,
     ...(reviewer !== undefined ? { reviewer } : {}),
+    ...(reviewerIsTeam ? { reviewerIsTeam: true } : {}),
     ...(headSha !== undefined ? { headSha } : {}),
     ...(draft !== undefined ? { draft } : {}),
   };
