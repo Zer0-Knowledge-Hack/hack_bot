@@ -28,3 +28,49 @@ export function joinLinesWithinLimit(
   // defensively truncate rather than ever exceed the limit.
   return moreItems(lines.length).slice(0, limit);
 }
+
+export interface TextSection {
+  heading: string;
+  items: string[];
+  // Always kept, after the items.
+  footer?: string;
+}
+
+// Several lists in one message: the space is shared item by item, in order, so
+// a long section never hides the ones after it. Each one counts what it left out.
+export function joinSectionsWithinLimit(
+  header: string,
+  sections: TextSection[],
+  notes: string[],
+  limit: number,
+): string {
+  const kept = sections.map(() => 0);
+  const render = () =>
+    [
+      header,
+      ...sections.map(({ heading, items, footer }, i) => {
+        const left = items.length - kept[i]!;
+        return [
+          heading,
+          ...items.slice(0, kept[i]),
+          ...(left > 0 ? [moreItems(left)] : []),
+          ...(footer ? [footer] : []),
+        ].join("\n");
+      }),
+      ...(notes.length > 0 ? [notes.join("\n")] : []),
+    ].join("\n\n");
+
+  let open = sections.map((_, i) => i).filter((i) => sections[i]!.items.length > 0);
+  while (open.length > 0) {
+    open = open.filter((i) => {
+      kept[i]! += 1;
+      if (render().length > limit) {
+        kept[i]! -= 1;
+        return false;
+      }
+      return kept[i]! < sections[i]!.items.length;
+    });
+  }
+  // Only splits again when the headings and notes alone are over the limit.
+  return joinLinesWithinLimit(render().split("\n"), limit);
+}
