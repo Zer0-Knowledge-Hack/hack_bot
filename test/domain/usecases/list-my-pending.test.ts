@@ -13,6 +13,7 @@ import {
   type ListMyPendingDeps,
 } from "../../../src/domain/usecases/list-my-pending";
 import {
+  fakeGithubOrgClaimRepo,
   fakeLogger,
   fakeMemberRepo,
   fakeMembershipRepo,
@@ -27,6 +28,7 @@ const USER_ID = 42;
 async function setupDeps(options: {
   githubUsername?: string;
   linkedRepos?: RepoFullName[];
+  claimedOrgs?: string[];
   githubSource?: GithubPendingSource;
   tracker?: ReturnType<typeof fakeTaskTracker> | null;
 } = {}) {
@@ -34,6 +36,13 @@ async function setupDeps(options: {
   const membershipRepo = fakeMembershipRepo(memberRepo);
   const profileRepo = fakeProfileRepo();
   const repoTopicLinkRepo = fakeRepoTopicLinkRepo();
+  const claimedOrgs =
+    options.claimedOrgs ??
+    [...new Set((options.linkedRepos ?? []).map((r) => r.split("/")[0]!))];
+  const githubOrgClaimRepo = fakeGithubOrgClaimRepo();
+  for (const orgLogin of claimedOrgs) {
+    githubOrgClaimRepo.rows.push({ teamId: TEAM, orgLogin });
+  }
   const logger = fakeLogger();
 
   await memberRepo.upsert({ id: asMemberId("m-1"), telegramUserId: USER_ID, createdAt: 0 });
@@ -80,6 +89,7 @@ async function setupDeps(options: {
     membershipRepo,
     profileRepo,
     repoTopicLinkRepo,
+    githubOrgClaimRepo,
     taskTracker: options.tracker === null ? undefined : (options.tracker ?? fakeTaskTracker()),
     trackerSettingsRepo: options.tracker === null ? undefined : fakeTrackerSettingsRepo(),
     githubPendingSource: options.githubSource,
@@ -177,7 +187,37 @@ describe("listMyPending", () => {
     const noRepos = await setupDeps({ githubSource, githubUsername: "alice", linkedRepos: [] });
     const r2 = await listMyPending({ teamId: TEAM, telegramUserId: USER_ID }, noRepos.deps);
     expect(r2.github).toEqual({ kind: "no-linked-repos" });
+
+    // Invalid GitHub username with search qualifiers is rejected safely
+    const badLogin = await setupDeps({
+      githubSource,
+      githubUsername: "alice is:private",
+      linkedRepos: ["org/a" as RepoFullName],
+    });
+    const r3 = await listMyPending({ teamId: TEAM, telegramUserId: USER_ID }, badLogin.deps);
+    expect(r3.github).toEqual({ kind: "no-github-username" });
     expect(called).toBe(false);
+  });
+
+  it("excludes linked repos whose org claim was removed", async () => {
+    const seenRepos: RepoFullName[][] = [];
+    const githubSource: GithubPendingSource = {
+      async listPendingForUser(_login, repos) {
+        seenRepos.push([...repos]);
+        return { assignedIssues: [], reviewRequests: [], hasMore: true };
+      },
+    };
+
+    const { deps } = await setupDeps({
+      githubUsername: "alice",
+      linkedRepos: ["claimed-org/a" as RepoFullName, "unclaimed-org/b" as RepoFullName],
+      claimedOrgs: ["claimed-org"],
+      githubSource,
+    });
+
+    const result = await listMyPending({ teamId: TEAM, telegramUserId: USER_ID }, deps);
+    expect(seenRepos).toEqual([["claimed-org/a"]]);
+    expect(result.github).toMatchObject({ kind: "ok", hasMore: true });
   });
 
   it("isolates ClickUp and GitHub failures so the healthy source still succeeds", async () => {

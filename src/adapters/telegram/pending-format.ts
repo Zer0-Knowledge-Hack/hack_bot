@@ -8,6 +8,15 @@ import { clickupCopy, pendingCopy } from "./copy";
 
 const REPLY_MAX = 4096;
 
+function allConfiguredSourcesSucceeded(result: MyPendingResult): boolean {
+  const clickUpOk =
+    result.clickUp.kind === "not-configured" ||
+    (result.clickUp.kind === "ok" && result.clickUp.result.kind === "tasks");
+  const githubOk =
+    result.github.kind === "not-configured" || result.github.kind === "ok";
+  return clickUpOk && githubOk;
+}
+
 function formatPendingBody(result: MyPendingResult, header: string): string {
   if (
     result.clickUp.kind === "not-configured" &&
@@ -70,6 +79,9 @@ function formatPendingBody(result: MyPendingResult, header: string): string {
         lines.push(pendingCopy.githubItemLine(pr.repo, pr.number, pr.title, pr.url));
       }
     }
+    if (result.github.hasMore) {
+      lines.push(pendingCopy.moreInGithub);
+    }
   } else if (result.github.kind === "no-github-username") {
     notes.push(pendingCopy.githubNoUsername);
   } else if (result.github.kind === "no-linked-repos") {
@@ -79,13 +91,13 @@ function formatPendingBody(result: MyPendingResult, header: string): string {
   }
 
   if (!hasPendingItems(result)) {
-    if (notes.length === 0) {
+    if (allConfiguredSourcesSucceeded(result)) {
       return pendingCopy.nothingPending;
     }
     return joinLinesWithinLimit(
-      [pendingCopy.nothingPending, "", ...notes],
+      [header, "", ...notes],
       REPLY_MAX,
-      pendingCopy.nothingPending,
+      header,
     );
   }
 

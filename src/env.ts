@@ -39,7 +39,7 @@ export interface Env {
   // only; everything else keeps working.
   CLICKUP_MCP_URL?: string;
   BOT_PUBLIC_URL?: string;
-  // Org GitHub App credentials (read-only: issues, pull_requests, checks).
+  // Org GitHub App credentials (read-only: issues, pull_requests).
   // Blank/unset disables GitHub pending queries gracefully; everything else
   // keeps working.
   GITHUB_APP_ID?: string;

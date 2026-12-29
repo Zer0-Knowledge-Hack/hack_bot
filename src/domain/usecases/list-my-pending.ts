@@ -4,8 +4,10 @@ import {
   TrackerRateLimitedError,
   TrackerUnavailableError,
 } from "../errors";
+import type { RepoFullName } from "../github";
 import type { TeamId } from "../ids";
 import type {
+  GithubOrgClaimRepo,
   GithubPendingItem,
   GithubPendingSource,
   Logger,
@@ -18,11 +20,23 @@ import type {
 } from "../ports";
 import { listMyTasks, type MyTasksResult } from "./list-my-tasks";
 
+// GitHub username format: 1-39 chars, alphanumeric or single hyphens,
+// cannot start/end with hyphen (prevents search qualifier injection).
+const GITHUB_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+export function parseGithubLogin(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^@+/, "");
+  if (!cleaned || !GITHUB_LOGIN_RE.test(cleaned)) return null;
+  return cleaned;
+}
+
 export interface ListMyPendingDeps {
   memberRepo: MemberRepo;
   membershipRepo: MembershipRepo;
   profileRepo: ProfileRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
+  githubOrgClaimRepo: GithubOrgClaimRepo;
   taskTracker?: TaskTracker;
   trackerSettingsRepo?: TrackerSettingsRepo;
   githubPendingSource?: GithubPendingSource;
@@ -45,11 +59,26 @@ export type GithubPendingSection =
       kind: "ok";
       assignedIssues: GithubPendingItem[];
       reviewRequests: GithubPendingItem[];
+      hasMore?: boolean;
     };
 
 export interface MyPendingResult {
   clickUp: ClickUpPendingSection;
   github: GithubPendingSection;
+}
+
+// Resolves the team's linked repositories whose org claim is still active.
+export async function listClaimedLinkedRepos(
+  teamId: TeamId,
+  deps: Pick<ListMyPendingDeps, "repoTopicLinkRepo" | "githubOrgClaimRepo">,
+): Promise<RepoFullName[]> {
+  const links = await deps.repoTopicLinkRepo.list(teamId);
+  const claimedRepos: RepoFullName[] = [];
+  for (const link of links) {
+    const claimed = await deps.githubOrgClaimRepo.isClaimedBy(teamId, link.orgLogin);
+    if (claimed) claimedRepos.push(link.repoFullName);
+  }
+  return claimedRepos;
 }
 
 async function fetchClickUpSection(
@@ -102,28 +131,28 @@ async function fetchGithubSection(
     return { kind: "no-github-username" };
   }
 
-  const [fields, links] = await Promise.all([
+  const [fields, repos] = await Promise.all([
     deps.profileRepo.list(input.teamId, membership.id),
-    deps.repoTopicLinkRepo.list(input.teamId),
+    listClaimedLinkedRepos(input.teamId, deps),
   ]);
 
   const githubField = fields.find((f) => f.field === "github_username" && !f.unreadable);
-  const githubLogin = githubField?.value.trim().replace(/^@+/, "") ?? "";
+  const githubLogin = parseGithubLogin(githubField?.value);
   if (!githubLogin) {
     return { kind: "no-github-username" };
   }
 
-  if (links.length === 0) {
+  if (repos.length === 0) {
     return { kind: "no-linked-repos" };
   }
 
-  const repos = links.map((l) => l.repoFullName);
   try {
     const items = await deps.githubPendingSource.listPendingForUser(githubLogin, repos);
     return {
       kind: "ok",
       assignedIssues: items.assignedIssues,
       reviewRequests: items.reviewRequests,
+      ...(items.hasMore ? { hasMore: true } : {}),
     };
   } catch (err) {
     if (err instanceof GithubUnavailableError) {
@@ -163,4 +192,12 @@ export function hasPendingItems(result: MyPendingResult): boolean {
     result.github.kind === "ok" &&
     (result.github.assignedIssues.length > 0 || result.github.reviewRequests.length > 0);
   return hasClickUp || hasGithub;
+}
+
+export function hasSourceFailure(result: MyPendingResult): boolean {
+  return (
+    result.clickUp.kind === "unavailable" ||
+    result.clickUp.kind === "rate-limited" ||
+    result.github.kind === "unavailable"
+  );
 }

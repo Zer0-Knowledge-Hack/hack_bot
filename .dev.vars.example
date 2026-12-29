@@ -14,7 +14,7 @@ BOT_INFO={}
 # ClickUp (public HTTPS URLs, no secret). Blank disables ClickUp features only.
 # CLICKUP_MCP_URL=https://clickup-mcp.example.workers.dev
 # BOT_PUBLIC_URL=https://hack-bot.example.workers.dev
-# Org GitHub App (read-only: issues, pull_requests, checks). Blank disables
+# Org GitHub App (read-only: issues, pull_requests). Blank disables
 # GitHub pending item queries gracefully; see docs/github-app-setup.md.
 # GITHUB_APP_ID=123456
 # GITHUB_APP_INSTALLATION_ID=789012

@@ -4,13 +4,14 @@ import type {
   GithubPendingItem,
   GithubPendingItems,
   GithubPendingSource,
+  Sleep,
 } from "../../domain/ports";
 import type { GithubAppAuth } from "./app-auth";
 
 // Read-only GitHub REST client for personal pending items (assigned open issues
 // and open PRs requesting the user's review). Scoped strictly to linked repos.
-// Required GitHub App permissions: `issues: read`, `pull_requests: read`,
-// `checks: read`. Never logs tokens or raw payloads.
+// Required GitHub App permissions: `issues: read`, `pull_requests: read`.
+// Never logs tokens or raw payloads.
 
 const DEFAULT_API_BASE = "https://api.github.com";
 const USER_AGENT = "hack-bot";
@@ -18,11 +19,14 @@ const API_VERSION = "2022-11-28";
 const REQUEST_TIMEOUT_MS = 10_000;
 const REPOS_PER_QUERY = 8;
 const PER_PAGE = 50;
+// Bound any single retry-after sleep so a Worker request never stalls.
+const MAX_RETRY_AFTER_MS = 5_000;
 
 export interface GithubRestClientOptions {
   auth: GithubAppAuth;
   fetch: typeof fetch;
   apiBaseUrl?: string;
+  sleep?: Sleep;
 }
 
 interface SearchIssueRawItem {
@@ -32,6 +36,23 @@ interface SearchIssueRawItem {
   updated_at?: unknown;
   repository_url?: unknown;
   pull_request?: unknown;
+}
+
+interface RepoIssueRawItem {
+  number?: unknown;
+  title?: unknown;
+  html_url?: unknown;
+  updated_at?: unknown;
+  pull_request?: unknown;
+  assignees?: unknown;
+}
+
+interface RepoPullRawItem {
+  number?: unknown;
+  title?: unknown;
+  html_url?: unknown;
+  updated_at?: unknown;
+  requested_reviewers?: unknown;
 }
 
 function repoFromRepositoryUrl(repositoryUrl: unknown): string | null {
@@ -83,6 +104,17 @@ function parseSearchItems(
   return items;
 }
 
+function extractLogins(rawUsers: unknown): string[] {
+  if (!Array.isArray(rawUsers)) return [];
+  const out: string[] = [];
+  for (const u of rawUsers) {
+    if (u !== null && typeof u === "object" && typeof (u as { login?: unknown }).login === "string") {
+      out.push((u as { login: string }).login.toLowerCase());
+    }
+  }
+  return out;
+}
+
 function dedupeByUrl(items: GithubPendingItem[]): GithubPendingItem[] {
   const seen = new Set<string>();
   const out: GithubPendingItem[] = [];
@@ -94,58 +126,98 @@ function dedupeByUrl(items: GithubPendingItem[]): GithubPendingItem[] {
   return out;
 }
 
+function parseRetryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const seconds = Number(header.trim());
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  return null;
+}
+
 export function createGithubRestClient(
   options: GithubRestClientOptions,
 ): GithubPendingSource {
   const apiBase = (options.apiBaseUrl ?? DEFAULT_API_BASE).replace(/\/+$/, "");
+  const sleep: Sleep =
+    options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  async function fetchGithubJson(url: string): Promise<unknown> {
+    let authRetried = false;
+    let rateLimitRetried = false;
+
+    while (true) {
+      const token = await options.auth.getInstallationToken();
+      let response: Response;
+      try {
+        response = await options.fetch(url, {
+          method: "GET",
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": API_VERSION,
+            "User-Agent": USER_AGENT,
+          },
+        });
+      } catch {
+        throw new GithubUnavailableError("GitHub request failed", "network");
+      }
+
+      if (response.status === 401) {
+        if (!authRetried) {
+          authRetried = true;
+          options.auth.invalidate();
+          continue;
+        }
+        throw new GithubUnavailableError("GitHub authentication failed", "auth-failed");
+      }
+
+      const isRateLimited =
+        response.status === 429 ||
+        (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0");
+      if (isRateLimited) {
+        const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+        if (!rateLimitRetried && retryAfterMs !== null) {
+          rateLimitRetried = true;
+          await sleep(retryAfterMs);
+          continue;
+        }
+        throw new GithubUnavailableError("GitHub API rate limited", "rate-limited");
+      }
+
+      if (!response.ok) {
+        throw new GithubUnavailableError("GitHub API error", "http-error");
+      }
+
+      try {
+        return await response.json();
+      } catch {
+        throw new GithubUnavailableError("Invalid GitHub response", "bad-response");
+      }
+    }
+  }
 
   async function runSearch(
-    token: string,
     query: string,
     allowedRepos: ReadonlySet<string>,
     kind: "issue" | "pr",
-  ): Promise<GithubPendingItem[]> {
+  ): Promise<{ items: GithubPendingItem[]; hasMore: boolean }> {
     const url = `${apiBase}/search/issues?q=${encodeURIComponent(query)}&per_page=${PER_PAGE}&sort=updated&order=desc`;
-    let response: Response;
-    try {
-      response = await options.fetch(url, {
-        method: "GET",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": API_VERSION,
-          "User-Agent": USER_AGENT,
-        },
-      });
-    } catch {
-      throw new GithubUnavailableError("GitHub search request failed", "network");
-    }
-
-    if (response.status === 401) {
-      throw new GithubUnavailableError("GitHub authentication failed", "auth-failed");
-    }
-    if (
-      response.status === 429 ||
-      (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0")
-    ) {
-      throw new GithubUnavailableError("GitHub API rate limited", "rate-limited");
-    }
-    if (!response.ok) {
-      throw new GithubUnavailableError("GitHub API error", "http-error");
-    }
-
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      throw new GithubUnavailableError("Invalid GitHub search response", "bad-response");
-    }
+    const body = await fetchGithubJson(url);
 
     if (body === null || typeof body !== "object" || !("items" in body)) {
       throw new GithubUnavailableError("Malformed GitHub search response", "bad-response");
     }
-    return parseSearchItems((body as { items: unknown }).items, allowedRepos, kind);
+    const record = body as Record<string, unknown>;
+    const rawItems = record.items;
+    const totalCount =
+      typeof record.total_count === "number" ? record.total_count : 0;
+    const returnedCount = Array.isArray(rawItems) ? rawItems.length : 0;
+    return {
+      items: parseSearchItems(rawItems, allowedRepos, kind),
+      hasMore: totalCount > returnedCount,
+    };
   }
 
   return {
@@ -155,40 +227,140 @@ export function createGithubRestClient(
     ): Promise<GithubPendingItems> {
       const login = normalizeGithubLogin(githubLogin);
       if (!login || repos.length === 0) {
-        return { assignedIssues: [], reviewRequests: [] };
+        return { assignedIssues: [], reviewRequests: [], hasMore: false };
       }
 
       const uniqueRepos = [...new Set(repos.map((r) => r.toLowerCase() as RepoFullName))];
       const allowedRepos = new Set<string>(uniqueRepos);
-      const token = await options.auth.getInstallationToken();
 
       const assignedIssues: GithubPendingItem[] = [];
       const reviewRequests: GithubPendingItem[] = [];
+      let hasMore = false;
 
       for (const batch of chunkRepos(uniqueRepos, REPOS_PER_QUERY)) {
         const repoQualifiers = batch.map((r) => `repo:${r}`).join(" ");
-        const [issues, prs] = await Promise.all([
+        const [issuesRes, prsRes] = await Promise.all([
           runSearch(
-            token,
             `is:issue is:open assignee:${login} ${repoQualifiers}`,
             allowedRepos,
             "issue",
           ),
           runSearch(
-            token,
             `is:pr is:open review-requested:${login} ${repoQualifiers}`,
             allowedRepos,
             "pr",
           ),
         ]);
-        assignedIssues.push(...issues);
-        reviewRequests.push(...prs);
+        assignedIssues.push(...issuesRes.items);
+        reviewRequests.push(...prsRes.items);
+        if (issuesRes.hasMore || prsRes.hasMore) hasMore = true;
       }
 
       return {
         assignedIssues: dedupeByUrl(assignedIssues),
         reviewRequests: dedupeByUrl(reviewRequests),
+        hasMore,
       };
+    },
+
+    // Team-level batch fetch using core REST endpoints (5,000 req/hr limit
+    // instead of Search API's 30 req/min limit): 2 requests per linked repo
+    // regardless of team size.
+    async listPendingForUsers(
+      githubLogins: readonly string[],
+      repos: readonly RepoFullName[],
+    ): Promise<Map<string, GithubPendingItems>> {
+      const results = new Map<string, GithubPendingItems>();
+      const wanted = new Set<string>();
+      for (const raw of githubLogins) {
+        const login = normalizeGithubLogin(raw).toLowerCase();
+        if (login) {
+          wanted.add(login);
+          results.set(login, { assignedIssues: [], reviewRequests: [], hasMore: false });
+        }
+      }
+      if (wanted.size === 0 || repos.length === 0) {
+        return results;
+      }
+
+      const uniqueRepos = [...new Set(repos.map((r) => r.toLowerCase() as RepoFullName))];
+
+      for (const repo of uniqueRepos) {
+        const [rawIssues, rawPulls] = await Promise.all([
+          fetchGithubJson(
+            `${apiBase}/repos/${repo}/issues?state=open&per_page=${PER_PAGE}&sort=updated&direction=desc`,
+          ),
+          fetchGithubJson(
+            `${apiBase}/repos/${repo}/pulls?state=open&per_page=${PER_PAGE}&sort=updated&direction=desc`,
+          ),
+        ]);
+
+        if (!Array.isArray(rawIssues) || !Array.isArray(rawPulls)) {
+          throw new GithubUnavailableError("Malformed GitHub repo response", "bad-response");
+        }
+
+        const repoTruncated = rawIssues.length >= PER_PAGE || rawPulls.length >= PER_PAGE;
+        if (repoTruncated) {
+          for (const entry of results.values()) entry.hasMore = true;
+        }
+
+        for (const raw of rawIssues) {
+          if (raw === null || typeof raw !== "object") continue;
+          const item = raw as RepoIssueRawItem;
+          if (item.pull_request !== undefined) continue;
+          if (
+            typeof item.number !== "number" ||
+            typeof item.title !== "string" ||
+            typeof item.html_url !== "string"
+          ) {
+            continue;
+          }
+          const pendingItem: GithubPendingItem = {
+            repo,
+            number: item.number,
+            title: item.title,
+            url: item.html_url,
+            updatedAt: typeof item.updated_at === "string" ? item.updated_at : "",
+          };
+          for (const login of extractLogins(item.assignees)) {
+            const bucket = results.get(login);
+            if (bucket) bucket.assignedIssues.push(pendingItem);
+          }
+        }
+
+        for (const raw of rawPulls) {
+          if (raw === null || typeof raw !== "object") continue;
+          const item = raw as RepoPullRawItem;
+          if (
+            typeof item.number !== "number" ||
+            typeof item.title !== "string" ||
+            typeof item.html_url !== "string"
+          ) {
+            continue;
+          }
+          const pendingItem: GithubPendingItem = {
+            repo,
+            number: item.number,
+            title: item.title,
+            url: item.html_url,
+            updatedAt: typeof item.updated_at === "string" ? item.updated_at : "",
+          };
+          for (const login of extractLogins(item.requested_reviewers)) {
+            const bucket = results.get(login);
+            if (bucket) bucket.reviewRequests.push(pendingItem);
+          }
+        }
+      }
+
+      for (const [login, bucket] of results) {
+        results.set(login, {
+          assignedIssues: dedupeByUrl(bucket.assignedIssues),
+          reviewRequests: dedupeByUrl(bucket.reviewRequests),
+          hasMore: bucket.hasMore,
+        });
+      }
+
+      return results;
     },
   };
 }

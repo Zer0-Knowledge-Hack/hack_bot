@@ -145,6 +145,11 @@ describe("github app-auth", () => {
     nowMs += 29 * 60_000 + 30_000;
     expect(await auth.getInstallationToken()).toBe("ghs_token_2");
     expect(fetchCalls).toBe(2);
+
+    // Explicit invalidate() forces a fresh token even when not near expiry
+    auth.invalidate();
+    expect(await auth.getInstallationToken()).toBe("ghs_token_3");
+    expect(fetchCalls).toBe(3);
   });
 
   it("maps auth/rate-limit/http/network failures to GithubUnavailableError without leaking secrets", async () => {

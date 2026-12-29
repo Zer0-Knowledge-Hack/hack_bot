@@ -31,6 +31,9 @@ export interface GithubAppAuthDeps {
 
 export interface GithubAppAuth {
   getInstallationToken(): Promise<string>;
+  // Drops the cached installation token so the next call exchanges a fresh one
+  // (e.g. after a 401 from GitHub when a token was revoked early).
+  invalidate(): void;
 }
 
 function encodeBase64Url(bytes: Uint8Array): string {
@@ -238,6 +241,10 @@ export function createGithubAppAuth(
   }
 
   return {
+    invalidate(): void {
+      cachedToken = null;
+    },
+
     async getInstallationToken(): Promise<string> {
       const nowMs = deps.clock.now();
       if (cachedToken && cachedToken.expiresAtMs - nowMs > TOKEN_REFRESH_MARGIN_MS) {

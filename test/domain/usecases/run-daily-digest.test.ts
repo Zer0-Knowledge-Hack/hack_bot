@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PublishFailedError } from "../../../src/domain/errors";
+import { GithubUnavailableError, PublishFailedError } from "../../../src/domain/errors";
 import type { RepoFullName } from "../../../src/domain/github";
 import { asMemberId, asMembershipId, asTeamId } from "../../../src/domain/ids";
 import type {
@@ -11,6 +11,7 @@ import type {
 import { runDailyDigest } from "../../../src/domain/usecases/run-daily-digest";
 import {
   fakeChatPublisher,
+  fakeGithubOrgClaimRepo,
   fakeLogger,
   fakeMemberRepo,
   fakeMembershipRepo,
@@ -54,6 +55,8 @@ describe("runDailyDigest", () => {
     const membershipRepo = fakeMembershipRepo(memberRepo);
     const profileRepo = fakeProfileRepo();
     const repoTopicLinkRepo = fakeRepoTopicLinkRepo();
+    const githubOrgClaimRepo = fakeGithubOrgClaimRepo();
+    githubOrgClaimRepo.rows.push({ teamId: TEAM, orgLogin: "org" });
     await repoTopicLinkRepo.upsert(TEAM, {
       teamId: TEAM,
       repoFullName: "org/app" as RepoFullName,
@@ -89,12 +92,25 @@ describe("runDailyDigest", () => {
       }
       recipients.push({ membershipId: msId, memberId: mId, telegramUserId: u.id });
     }
-    return { memberRepo, membershipRepo, profileRepo, repoTopicLinkRepo, recipients };
+    return {
+      memberRepo,
+      membershipRepo,
+      profileRepo,
+      repoTopicLinkRepo,
+      githubOrgClaimRepo,
+      recipients,
+    };
   }
 
   it("sends daily DMs only at matching UTC hour, skips opted-out/empty users, and enforces daily idempotency", async () => {
-    const { memberRepo, membershipRepo, profileRepo, repoTopicLinkRepo, recipients } =
-      await seedUsers([
+    const {
+      memberRepo,
+      membershipRepo,
+      profileRepo,
+      repoTopicLinkRepo,
+      githubOrgClaimRepo,
+      recipients,
+    } = await seedUsers([
         { id: 101, gh: "alice" }, // has items -> should receive
         { id: 102, gh: "bob" }, // opted out -> skip
         { id: 103, gh: "carol" }, // no pending items -> skip
@@ -134,6 +150,7 @@ describe("runDailyDigest", () => {
       membershipRepo,
       profileRepo,
       repoTopicLinkRepo,
+      githubOrgClaimRepo,
       githubPendingSource,
       chatPublisher,
       logger,
@@ -176,8 +193,14 @@ describe("runDailyDigest", () => {
   });
 
   it("continues sending to other members when one user's DM publish fails", async () => {
-    const { memberRepo, membershipRepo, profileRepo, repoTopicLinkRepo, recipients } =
-      await seedUsers([
+    const {
+      memberRepo,
+      membershipRepo,
+      profileRepo,
+      repoTopicLinkRepo,
+      githubOrgClaimRepo,
+      recipients,
+    } = await seedUsers([
         { id: 201, gh: "alice" },
         { id: 202, gh: "bob" },
       ]);
@@ -224,6 +247,7 @@ describe("runDailyDigest", () => {
         membershipRepo,
         profileRepo,
         repoTopicLinkRepo,
+        githubOrgClaimRepo,
         githubPendingSource,
         chatPublisher,
         logger,
@@ -242,5 +266,117 @@ describe("runDailyDigest", () => {
         reason: "rejected",
       }),
     );
+  });
+
+  it("isolates per-team D1 errors and per-recipient claimDailyDelivery errors, and counts unavailable sources as failed", async () => {
+    const teamBad = asTeamId("team-bad");
+    const {
+      memberRepo,
+      membershipRepo,
+      profileRepo,
+      repoTopicLinkRepo,
+      githubOrgClaimRepo,
+      recipients,
+    } = await seedUsers([
+      { id: 301, gh: "alice" },
+      { id: 302, gh: "bob" },
+    ]);
+
+    const baseRepo = fakeDigestRepo(
+      [
+        { teamId: teamBad, enabled: true, hourUtc: 11, updatedAt: 0 },
+        { teamId: TEAM, enabled: true, hourUtc: 11, updatedAt: 0 },
+      ],
+      recipients,
+    );
+
+    const flakyRepo: DigestSettingsRepo = {
+      ...baseRepo,
+      async listTeamRecipients(teamId) {
+        if (teamId === teamBad) throw new Error("D1 read failed");
+        return baseRepo.listTeamRecipients(teamId);
+      },
+      async claimDailyDelivery(teamId, userId, utcDay, now) {
+        if (userId === 301) throw new Error("D1 claim failed");
+        return baseRepo.claimDailyDelivery(teamId, userId, utcDay, now);
+      },
+    };
+
+    let batchCalls = 0;
+    const githubPendingSource: GithubPendingSource = {
+      async listPendingForUser() {
+        throw new Error("should use batch listPendingForUsers");
+      },
+      async listPendingForUsers(logins) {
+        batchCalls += 1;
+        const map = new Map();
+        for (const l of logins) {
+          map.set(l.toLowerCase(), {
+            assignedIssues: [
+              {
+                repo: "org/app" as RepoFullName,
+                number: 9,
+                title: "Item",
+                url: "https://github.com/org/app/issues/9",
+                updatedAt: "",
+              },
+            ],
+            reviewRequests: [],
+          });
+        }
+        return map;
+      },
+    };
+
+    const chatPublisher = fakeChatPublisher();
+    const logger = fakeLogger();
+    const summary = await runDailyDigest(
+      { nowMs: Date.parse("2026-05-01T11:00:00Z") },
+      {
+        digestSettingsRepo: flakyRepo,
+        memberRepo,
+        membershipRepo,
+        profileRepo,
+        repoTopicLinkRepo,
+        githubOrgClaimRepo,
+        githubPendingSource,
+        chatPublisher,
+        logger,
+        formatDigest: formatDailyDigest,
+      },
+    );
+
+    expect(batchCalls).toBe(1);
+    expect(summary.teamsChecked).toBe(2);
+    expect(summary.failed).toBe(2); // 1 team D1 error + 1 claim error
+    expect(summary.sent).toBe(1); // bob still succeeded
+    expect(chatPublisher.posted.map((p) => p.chatId)).toEqual([302]);
+
+    // Unavailable GitHub source must count as failed, NOT skippedEmpty
+    const unavailableGithub: GithubPendingSource = {
+      async listPendingForUser() {
+        throw new GithubUnavailableError("down", "network");
+      },
+    };
+    const failSummary = await runDailyDigest(
+      { nowMs: Date.parse("2026-05-02T11:00:00Z") },
+      {
+        digestSettingsRepo: fakeDigestRepo(
+          [{ teamId: TEAM, enabled: true, hourUtc: 11, updatedAt: 0 }],
+          [recipients[0]!],
+        ),
+        memberRepo,
+        membershipRepo,
+        profileRepo,
+        repoTopicLinkRepo,
+        githubOrgClaimRepo,
+        githubPendingSource: unavailableGithub,
+        chatPublisher: fakeChatPublisher(),
+        logger: fakeLogger(),
+        formatDigest: formatDailyDigest,
+      },
+    );
+    expect(failSummary.failed).toBe(1);
+    expect(failSummary.skippedEmpty).toBe(0);
   });
 });

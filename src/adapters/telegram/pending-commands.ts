@@ -5,6 +5,7 @@ import type {
   ChatPublisher,
   Clock,
   DigestSettingsRepo,
+  GithubOrgClaimRepo,
   GithubPendingSource,
   Logger,
   MemberRepo,
@@ -24,6 +25,7 @@ export interface PendingCommandDeps {
   membershipRepo: MembershipRepo;
   profileRepo: ProfileRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
+  githubOrgClaimRepo: GithubOrgClaimRepo;
   chatPublisher: ChatPublisher;
   clock: Clock;
   logger: Logger;
@@ -86,6 +88,7 @@ export function registerPendingCommands(bot: Bot, deps: PendingCommandDeps): voi
           membershipRepo: deps.membershipRepo,
           profileRepo: deps.profileRepo,
           repoTopicLinkRepo: deps.repoTopicLinkRepo,
+          githubOrgClaimRepo: deps.githubOrgClaimRepo,
           taskTracker: deps.taskTracker,
           trackerSettingsRepo: deps.trackerSettingsRepo,
           githubPendingSource: deps.githubPendingSource,

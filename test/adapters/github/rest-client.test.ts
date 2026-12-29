@@ -6,6 +6,7 @@ import type { Env } from "../../../src/env";
 
 const stubAuth = {
   getInstallationToken: async () => "ghs_mock_installation_token",
+  invalidate: () => {},
 };
 
 describe("github rest-client", () => {
@@ -90,6 +91,7 @@ describe("github rest-client", () => {
           updatedAt: "2026-05-01T09:00:00Z",
         },
       ],
+      hasMore: false,
     });
   });
 
@@ -103,8 +105,101 @@ describe("github rest-client", () => {
       },
     });
     const res = await client.listPendingForUser("alice", []);
-    expect(res).toEqual({ assignedIssues: [], reviewRequests: [] });
+    expect(res).toEqual({ assignedIssues: [], reviewRequests: [], hasMore: false });
     expect(called).toBe(false);
+  });
+
+  it("invalidates token and retries once on 401, and retries once on 429 with retry-after", async () => {
+    let tokenSeq = 0;
+    let invalidated = 0;
+    const auth = {
+      getInstallationToken: async () => `ghs_tok_${tokenSeq}`,
+      invalidate: () => {
+        invalidated += 1;
+        tokenSeq += 1;
+      },
+    };
+    const sleeps: number[] = [];
+    let calls = 0;
+    const client = createGithubRestClient({
+      auth,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetch: async () => {
+        calls += 1;
+        if (calls === 1) return new Response("expired", { status: 401 });
+        if (calls === 2) {
+          return new Response("rate limited", {
+            status: 429,
+            headers: { "retry-after": "2" },
+          });
+        }
+        return new Response(
+          JSON.stringify({ total_count: 75, items: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      },
+    });
+
+    const res = await client.listPendingForUser("alice", ["myorg/app" as RepoFullName]);
+    expect(invalidated).toBeGreaterThanOrEqual(1);
+    expect(sleeps).toEqual([2000]);
+    expect(res.hasMore).toBe(true);
+  });
+
+  it("batches team pending lookup via core REST endpoints (2 calls per repo)", async () => {
+    const urls: string[] = [];
+    const client = createGithubRestClient({
+      auth: stubAuth,
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        urls.push(url);
+        if (url.includes("/issues?")) {
+          return new Response(
+            JSON.stringify([
+              {
+                number: 10,
+                title: "Assigned to Alice",
+                html_url: "https://github.com/myorg/app/issues/10",
+                updated_at: "2026-05-01T00:00:00Z",
+                assignees: [{ login: "Alice" }],
+              },
+              {
+                // PR returned by /issues must be ignored as an issue
+                number: 20,
+                title: "PR disguised as issue",
+                html_url: "https://github.com/myorg/app/pull/20",
+                pull_request: {},
+                assignees: [{ login: "alice" }],
+              },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify([
+            {
+              number: 20,
+              title: "Review needed from Bob",
+              html_url: "https://github.com/myorg/app/pull/20",
+              updated_at: "2026-05-01T00:00:00Z",
+              requested_reviewers: [{ login: "bob" }],
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      },
+    });
+
+    const byUser = await client.listPendingForUsers!(["alice", "bob"], [
+      "myorg/app" as RepoFullName,
+    ]);
+    expect(urls).toHaveLength(2);
+    expect(byUser.get("alice")?.assignedIssues.map((i) => i.number)).toEqual([10]);
+    expect(byUser.get("alice")?.reviewRequests).toEqual([]);
+    expect(byUser.get("bob")?.assignedIssues).toEqual([]);
+    expect(byUser.get("bob")?.reviewRequests.map((p) => p.number)).toEqual([20]);
   });
 
   it("maps 403 rate-limit and 500 errors to GithubUnavailableError", async () => {

@@ -1,12 +1,18 @@
-import { PublishFailedError } from "../errors";
+import { GithubUnavailableError, PublishFailedError } from "../errors";
 import type {
   ChatPublisher,
   DigestSettingsRepo,
+  GithubPendingItems,
+  GithubPendingSource,
   Logger,
+  TeamMemberRecipient,
 } from "../ports";
 import {
   hasPendingItems,
+  hasSourceFailure,
+  listClaimedLinkedRepos,
   listMyPending,
+  parseGithubLogin,
   type ListMyPendingDeps,
   type MyPendingResult,
 } from "./list-my-pending";
@@ -25,6 +31,66 @@ export interface DailyDigestSummary {
   skippedEmpty: number;
   skippedAlreadySent: number;
   failed: number;
+}
+
+// When the GitHub adapter supports team-level batch fetching, prefetch once per
+// team across claimed linked repos (2 REST calls per repo regardless of team
+// size) to stay well within GitHub's rate limits.
+async function buildTeamGithubSource(
+  teamId: RunDailyDigestDeps extends never ? never : import("../ids").TeamId,
+  eligibleRecipients: readonly TeamMemberRecipient[],
+  deps: RunDailyDigestDeps,
+): Promise<GithubPendingSource | undefined> {
+  const source = deps.githubPendingSource;
+  if (!source) return undefined;
+  if (!source.listPendingForUsers || eligibleRecipients.length === 0) {
+    return source;
+  }
+
+  const [repos, allFields] = await Promise.all([
+    listClaimedLinkedRepos(teamId, deps),
+    deps.profileRepo.list(teamId),
+  ]);
+  if (repos.length === 0) return source;
+
+  const eligibleMembershipIds = new Set(eligibleRecipients.map((r) => r.membershipId));
+  const logins: string[] = [];
+  for (const field of allFields) {
+    if (
+      field.field === "github_username" &&
+      !field.unreadable &&
+      eligibleMembershipIds.has(field.membershipId)
+    ) {
+      const login = parseGithubLogin(field.value);
+      if (login) logins.push(login);
+    }
+  }
+  if (logins.length === 0) return source;
+
+  let prefetched: Map<string, GithubPendingItems>;
+  try {
+    prefetched = await source.listPendingForUsers(logins, repos);
+  } catch (err) {
+    if (err instanceof GithubUnavailableError) {
+      return {
+        async listPendingForUser() {
+          throw err;
+        },
+      };
+    }
+    throw err;
+  }
+
+  return {
+    async listPendingForUser(githubLogin) {
+      return (
+        prefetched.get(githubLogin.toLowerCase()) ?? {
+          assignedIssues: [],
+          reviewRequests: [],
+        }
+      );
+    },
+  };
 }
 
 // Runs once per scheduled UTC hour. Finds teams configured for that UTC hour,
@@ -51,10 +117,31 @@ export async function runDailyDigest(
   summary.teamsChecked = teams.length;
 
   for (const team of teams) {
-    const [recipients, optedOutIds] = await Promise.all([
-      deps.digestSettingsRepo.listTeamRecipients(team.teamId),
-      deps.digestSettingsRepo.listOptedOutUserIds(team.teamId),
-    ]);
+    let recipients: TeamMemberRecipient[];
+    let optedOutIds: Set<number>;
+    let teamGithubSource: GithubPendingSource | undefined;
+    try {
+      [recipients, optedOutIds] = await Promise.all([
+        deps.digestSettingsRepo.listTeamRecipients(team.teamId),
+        deps.digestSettingsRepo.listOptedOutUserIds(team.teamId),
+      ]);
+      const eligible = recipients.filter((r) => !optedOutIds.has(r.telegramUserId));
+      teamGithubSource = await buildTeamGithubSource(team.teamId, eligible, deps);
+    } catch (err) {
+      summary.failed += 1;
+      deps.logger.log({
+        event: "daily-digest-team",
+        teamId: team.teamId,
+        outcome: "error",
+        errorCode: err instanceof Error ? err.name : "UnknownError",
+      });
+      continue;
+    }
+
+    const teamDeps: ListMyPendingDeps = {
+      ...deps,
+      githubPendingSource: teamGithubSource,
+    };
 
     for (const recipient of recipients) {
       if (optedOutIds.has(recipient.telegramUserId)) {
@@ -66,7 +153,7 @@ export async function runDailyDigest(
       try {
         pending = await listMyPending(
           { teamId: team.teamId, telegramUserId: recipient.telegramUserId },
-          deps,
+          teamDeps,
         );
       } catch (err) {
         summary.failed += 1;
@@ -81,16 +168,33 @@ export async function runDailyDigest(
       }
 
       if (!hasPendingItems(pending)) {
-        summary.skippedEmpty += 1;
+        if (hasSourceFailure(pending)) {
+          summary.failed += 1;
+        } else {
+          summary.skippedEmpty += 1;
+        }
         continue;
       }
 
-      const claimed = await deps.digestSettingsRepo.claimDailyDelivery(
-        team.teamId,
-        recipient.telegramUserId,
-        utcDay,
-        input.nowMs,
-      );
+      let claimed: boolean;
+      try {
+        claimed = await deps.digestSettingsRepo.claimDailyDelivery(
+          team.teamId,
+          recipient.telegramUserId,
+          utcDay,
+          input.nowMs,
+        );
+      } catch (err) {
+        summary.failed += 1;
+        deps.logger.log({
+          event: "daily-digest-claim",
+          teamId: team.teamId,
+          membershipId: recipient.membershipId,
+          outcome: "error",
+          errorCode: err instanceof Error ? err.name : "UnknownError",
+        });
+        continue;
+      }
       if (!claimed) {
         summary.skippedAlreadySent += 1;
         continue;

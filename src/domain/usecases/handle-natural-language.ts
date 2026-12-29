@@ -479,6 +479,7 @@ async function dispatchIntent(
               membershipRepo: deps.membershipRepo,
               profileRepo: deps.profileRepo,
               repoTopicLinkRepo: deps.repoTopicLinkRepo,
+              githubOrgClaimRepo: deps.githubOrgClaimRepo,
               taskTracker,
               trackerSettingsRepo,
               githubPendingSource,

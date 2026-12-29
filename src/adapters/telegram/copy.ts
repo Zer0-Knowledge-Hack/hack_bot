@@ -135,7 +135,7 @@ export const participateCopy = {
 // natural-language-text replies (design.md "Copy Table").
 export const nlCopy = {
   help:
-    "Podés hablarme en el grupo @mencionándome o respondiendo a un mensaje mío (en el chat general o en un tema). Pedime «ayuda» para ver este texto. Los comandos con / siguen funcionando (por ejemplo /hackathons). Para ClickUp: /clickup, /mytasks y /task; un administrador activa avisos en un tema con /clickup_notify.",
+    "Podés hablarme en el grupo @mencionándome o respondiendo a un mensaje mío (en el chat general o en un tema). Pedime «ayuda» para ver este texto. Los comandos con / siguen funcionando (por ejemplo /hackathons). Para ClickUp: /clickup, /mytasks y /task; un administrador activa avisos en un tema con /clickup_notify. Para pendientes y resumen diario: /pending y /digest.",
   unknown:
     "No te entendí. Pedime «ayuda» para ver cómo hablarme, o usá un comando con /.",
   notConfigured:
@@ -309,6 +309,7 @@ export const pendingCopy = {
   githubNoUsername: "GitHub: configura tu usuario con /profile set github_username <usuario>.",
   githubNoRepos: "GitHub: todavía no hay repositorios vinculados.",
   githubUnavailable: "GitHub: no disponible en este momento.",
+  moreInGithub: "Hay más elementos en GitHub.",
   nothingPending: "No tienes pendientes abiertos en ClickUp ni en GitHub.",
   noneConfigured: "Ni ClickUp ni GitHub están configurados todavía.",
 };

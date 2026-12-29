@@ -356,6 +356,7 @@ export function buildDailyDigest(
     membershipRepo: createD1MembershipRepo(env.DB, idGen, clock),
     profileRepo: createD1ProfileRepo(env.DB, idGen, clock, cipher),
     repoTopicLinkRepo: createD1RepoTopicLinkRepo(env.DB),
+    githubOrgClaimRepo: createD1GithubOrgClaimRepo(env.DB),
     taskTracker: clickUp?.tracker,
     trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
     githubPendingSource,

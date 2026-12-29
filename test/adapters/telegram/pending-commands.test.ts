@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Bot } from "grammy";
 import { registerPendingCommands, parseUtcHour } from "../../../src/adapters/telegram/pending-commands";
-import { clickupCopy, digestCopy } from "../../../src/adapters/telegram/copy";
+import { clickupCopy, digestCopy, pendingCopy } from "../../../src/adapters/telegram/copy";
+import { formatMyPending } from "../../../src/adapters/telegram/pending-format";
 import { asMemberId, asMembershipId, asTeamId } from "../../../src/domain/ids";
 import type { RepoFullName } from "../../../src/domain/github";
 import type {
@@ -14,6 +15,7 @@ import type { Env } from "../../../src/env";
 import {
   fakeChatPublisher,
   fakeClock,
+  fakeGithubOrgClaimRepo,
   fakeLogger,
   fakeMemberRepo,
   fakeMembershipRepo,
@@ -87,6 +89,8 @@ async function makePendingBot(options: {
   const membershipRepo = fakeMembershipRepo(memberRepo);
   const profileRepo = fakeProfileRepo();
   const repoTopicLinkRepo = fakeRepoTopicLinkRepo();
+  const githubOrgClaimRepo = fakeGithubOrgClaimRepo();
+  githubOrgClaimRepo.rows.push({ teamId: TEAM, orgLogin: "org" });
   const digestSettingsRepo = fakeDigestSettingsRepo();
   const chatPublisher = fakeChatPublisher({ throws: options.publishFails });
   const logger = fakeLogger();
@@ -171,6 +175,7 @@ async function makePendingBot(options: {
     membershipRepo,
     profileRepo,
     repoTopicLinkRepo,
+    githubOrgClaimRepo,
     chatPublisher,
     clock: fakeClock(1_750_000_000_000),
     logger,
@@ -229,6 +234,35 @@ describe("/pending command", () => {
     const bot = await makePendingBot({ publishFails: true });
     await bot.send("/pending", "group");
     expect(bot.replies).toEqual([{ chatId: GROUP_ID, text: clickupCopy.openPrivateFirst }]);
+  });
+
+  it("does not claim nothing is pending when a configured source is unavailable, and shows GitHub truncation note", () => {
+    const degraded = formatMyPending({
+      clickUp: { kind: "not-connected" },
+      github: { kind: "unavailable" },
+    });
+    expect(degraded).not.toContain(pendingCopy.nothingPending);
+    expect(degraded).toContain(pendingCopy.clickUpNotConnected);
+    expect(degraded).toContain(pendingCopy.githubUnavailable);
+
+    const truncated = formatMyPending({
+      clickUp: { kind: "not-configured" },
+      github: {
+        kind: "ok",
+        assignedIssues: [
+          {
+            repo: "org/repo" as RepoFullName,
+            number: 1,
+            title: "Issue",
+            url: "https://github.com/org/repo/issues/1",
+            updatedAt: "",
+          },
+        ],
+        reviewRequests: [],
+        hasMore: true,
+      },
+    });
+    expect(truncated).toContain(pendingCopy.moreInGithub);
   });
 });
 

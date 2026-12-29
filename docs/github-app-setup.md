@@ -18,13 +18,12 @@ In your GitHub organization (**Settings → Developer settings → GitHub Apps �
 
 ### Repository Permissions (Exact Minimum)
 
-Grant **Read-only** access to the following three permissions (leave everything else **No access**):
+Grant **Read-only** access to the following two permissions (leave everything else **No access**):
 
 | Permission | Access |
 |---|---|
 | **Issues** (`issues`) | Read-only |
 | **Pull requests** (`pull_requests`) | Read-only |
-| **Checks** (`checks`) | Read-only |
 
 - **Metadata** (`metadata: read`) is added automatically by GitHub.
 

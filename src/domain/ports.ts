@@ -633,6 +633,7 @@ export interface GithubPendingItem {
 export interface GithubPendingItems {
   assignedIssues: GithubPendingItem[];
   reviewRequests: GithubPendingItem[];
+  hasMore?: boolean;
 }
 
 // Read-only GitHub App source scoped strictly to the team's linked repos.
@@ -642,6 +643,12 @@ export interface GithubPendingSource {
     githubLogin: string,
     repos: readonly RepoFullName[],
   ): Promise<GithubPendingItems>;
+  // Optional team-level batch fetch to stay well within GitHub rate limits
+  // during scheduled digests (maps lowercase login -> pending items).
+  listPendingForUsers?(
+    githubLogins: readonly string[],
+    repos: readonly RepoFullName[],
+  ): Promise<Map<string, GithubPendingItems>>;
 }
 
 export interface TeamDigestSettings {
