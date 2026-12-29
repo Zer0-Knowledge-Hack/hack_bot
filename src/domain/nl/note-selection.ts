@@ -57,6 +57,8 @@ const unique = (notes: FeedbackNote[]) => [...new Set(notes)];
 
 interface ReplyNotes {
   notes: FeedbackNote[];
+  // Every id the message shows, in order, even if its note is gone.
+  refs: string[];
   // The message shows one id and nothing else to choose from.
   certain: boolean;
   goneRef: string | null;
@@ -69,14 +71,14 @@ function fromReply(notes: FeedbackNote[], { text: replyText, fromBot }: RepliedM
   if (refs.length > 0) {
     const found = unique(refs.map((ref) => byRef(notes, ref)).filter((n) => n !== null));
     // Counts the ids shown, not the ones still pending: a list stays a list.
-    return { notes: found, certain: refs.length === 1, goneRef: found.length === 0 ? refs[0]! : null };
+    return { notes: found, refs, certain: refs.length === 1, goneRef: found.length === 0 ? refs[0]! : null };
   }
   const said = normalize(replyText);
   const originals = notes.filter((n) => {
     const text = normalize(n.rawText);
     return text.length >= MIN_ORIGINAL_LENGTH && said.includes(text);
   });
-  return { notes: originals, certain: false, goneRef: null };
+  return { notes: originals, refs, certain: false, goneRef: null };
 }
 
 // The words of a description that say something about the note.
@@ -101,6 +103,9 @@ function byDescription(notes: FeedbackNote[], stems: string[]): FeedbackNote[] {
   return top * 2 < stems.length ? [] : scored.filter((row) => row.hits === top).map((row) => row.note);
 }
 
+// Positions count from 1, or from -1 backwards.
+const atPosition = <T>(items: T[], position: number) => items.at(position > 0 ? position - 1 : position);
+
 export function selectNotes({ pending, scoped, slots, reply: replied }: NoteSelectionInput): NoteSelection {
   if (slots.noteIds?.length) {
     const notes: FeedbackNote[] = [];
@@ -112,23 +117,32 @@ export function selectNotes({ pending, scoped, slots, reply: replied }: NoteSele
     return { kind: "exact", notes: unique(notes) };
   }
 
-  const reply = replied ? fromReply(pending, replied) : { notes: [], certain: false, goneRef: null };
+  const reply = replied ? fromReply(pending, replied) : { notes: [], refs: [], certain: false, goneRef: null };
   // Replying to a list narrows the search to what it shows.
   const pool = reply.notes.length > 1 ? reply.notes : scoped;
 
+  // No stems means no description: none was given, or it is only filler words.
   const stems = slots.noteQuery ? stemsOf(slots.noteQuery) : [];
+  if (stems.length === 0 && slots.notePosition !== undefined && reply.refs.length > 1) {
+    // A place in a list is the one the person sees, even if notes were archived since.
+    const ref = atPosition(reply.refs, slots.notePosition);
+    if (!ref) return { kind: "unspecified" };
+    const note = byRef(pending, ref);
+    return note ? { kind: "inferred", notes: [note] } : { kind: "unknown-ref", ref };
+  }
   const described = byDescription(pool, stems);
   const [only] = reply.notes;
   if (only && reply.notes.length === 1 && (described.length === 0 || described.includes(only))) {
-    const contradicted = slots.notePosition !== undefined || (stems.length > 0 && described.length === 0);
+    const contradicted =
+      slots.notePosition !== undefined || slots.noteScope === "all" || (stems.length > 0 && described.length === 0);
     return { kind: reply.certain && !contradicted ? "exact" : "inferred", notes: [only] };
   }
   if (described.length > 0) return { kind: described.length === 1 ? "inferred" : "ambiguous", notes: described };
   if (reply.goneRef) return { kind: "unknown-ref", ref: reply.goneRef };
-  if (slots.noteQuery) return { kind: "no-match", query: slots.noteQuery };
+  if (slots.noteQuery && stems.length > 0) return { kind: "no-match", query: slots.noteQuery };
 
   if (slots.notePosition !== undefined) {
-    const note = pool.at(slots.notePosition > 0 ? slots.notePosition - 1 : slots.notePosition);
+    const note = atPosition(pool, slots.notePosition);
     return note ? { kind: "inferred", notes: [note] } : { kind: "unspecified" };
   }
   // "All" has to be said, or shown by the list replied to.

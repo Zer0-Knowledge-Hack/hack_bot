@@ -81,6 +81,30 @@ describe("selectNotes", () => {
     expect(pick({ notePosition: 2 }, saved)).toEqual(["inferred", SAVE.id]);
   });
 
+  it("confirms when asked for all while replying to one note", () => {
+    expect(pick({ noteScope: "all" }, "✅ Nota guardada en el buzón (a1b2c3).")).toEqual(["inferred", SAVE.id]);
+  });
+
+  it("counts positions over the notes a list shows, even if some are gone", () => {
+    const stale = "📥 Observaciones pendientes (3):\n• (eeeeee) 24 dic: Ya no está\n• (c0ffee) 24 dic: El login\n• (a1b2c3) 24 dic: El botón";
+    expect(pick({ notePosition: 2 }, stale)).toEqual(["inferred", LOGIN.id]);
+    expect(pick({ notePosition: -1 }, stale)).toEqual(["inferred", SAVE.id]);
+    expect(pick({ notePosition: 9 }, stale)).toEqual(["unspecified"]);
+    // The note in that place is gone: no other one takes its place.
+    const gone = (notes: FeedbackNote[], notePosition: number) =>
+      selectNotes({ pending: notes, scoped: notes, slots: { notePosition }, reply: { text: stale, fromBot: true } });
+    expect(gone(all, 1)).toEqual({ kind: "unknown-ref", ref: "eeeeee" });
+    expect(gone([SAVE], 2)).toEqual({ kind: "unknown-ref", ref: "c0ffee" });
+    expect(gone([DARK], 3)).toEqual({ kind: "unknown-ref", ref: "a1b2c3" });
+  });
+
+  it("treats a description made only of filler words as none", () => {
+    expect(pick({ noteQuery: "esta nota" }, null, [LOGIN])).toEqual(["inferred", LOGIN.id]);
+    expect(pick({ noteQuery: "el bug" }, null, [LOGIN])).toEqual(["inferred", LOGIN.id]);
+    expect(pick({ noteQuery: "esta nota" })).toEqual(["unspecified"]);
+    expect(pick({ noteQuery: "la nota", notePosition: 2 })).toEqual(["inferred", LOGIN.id]);
+  });
+
   it("finds a note by a two-letter word, only when it is a whole word", () => {
     const ui = note("eeeeee00-4", "La UI parpadea");
     const quiz = note("ffffff00-5", "El uinput del quiz falla");

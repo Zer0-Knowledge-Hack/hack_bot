@@ -76,7 +76,7 @@ The system MUST allow team members to mark individual feedback notes or an entir
 #### Scenario: Archive the note replied to
 - **WHEN** a team member says "archivá esto", in text or by voice, replying to a bot message (or quoting a line of it) that shows one note id
 - **THEN** that note is archived
-- **AND** if the member also describes another note or gives a position, the system asks for confirmation first
+- **AND** if the member also describes another note, gives a position or asks for all the notes, the system asks for confirmation first
 
 #### Scenario: Archive the note taken from the message replied to
 - **WHEN** a team member says "archivá esto" replying to a message that contains the text of a pending note
@@ -91,6 +91,12 @@ The system MUST allow team members to mark individual feedback notes or an entir
 - **WHEN** a team member refers to a note by what it is about or by its place in the list
 - **THEN** the system shows the note it understood and archives it only after confirmation
 - **AND** if several notes fit, lists them and archives nothing
+- **AND** a description made only of filler words ("esta nota", "el bug") counts as no description
+
+#### Scenario: Position in a list with notes already archived
+- **WHEN** a team member replies to a list with a position ("la segunda") and some of its notes are no longer pending
+- **THEN** the position is counted over the notes the list shows
+- **AND** if the note in that position is no longer pending, the system says so and archives nothing
 
 #### Scenario: Archive several notes
 - **WHEN** a team member asks for all the notes, or replies to a list without saying which one
