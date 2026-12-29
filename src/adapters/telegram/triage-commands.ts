@@ -302,9 +302,9 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       });
       const parts = [
         triageCommandCopy.memoryHeader(bytes, USER_TRIAGE_MEMORY_MAX_BYTES),
-        mem.preferences ? `\nPreferencias:\n${mem.preferences}` : "",
-        mem.criteria ? `\nCriterios:\n${mem.criteria}` : "",
-        mem.skillMd ? `\nSkill (.md):\n${mem.skillMd}` : "",
+        mem.preferences ? `\n${triageCommandCopy.memoryPrefsLabel}\n${mem.preferences}` : "",
+        mem.criteria ? `\n${triageCommandCopy.memoryCriteriaLabel}\n${mem.criteria}` : "",
+        mem.skillMd ? `\n${triageCommandCopy.memorySkillLabel}\n${mem.skillMd}` : "",
       ].filter(Boolean);
       await ctx.reply(fitTelegramLimit(parts.join("\n")));
       return;

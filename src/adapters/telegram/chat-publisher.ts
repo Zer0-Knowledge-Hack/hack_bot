@@ -1,7 +1,7 @@
 import type { Api } from "grammy";
 import { PublishFailedError } from "../../domain/errors";
 import type { ChatPublisher, PostOptions } from "../../domain/ports";
-import { nlConfirmButtons, participateButton } from "./copy";
+import { nlConfirmButtons, participateButton, triageButtons } from "./copy";
 import { classifyPublishFailure, classifyTelegramFailure } from "./send-failure";
 
 // Callback data for the participation button: `hp:<slug>`. Slugs are capped
@@ -84,7 +84,7 @@ function replyMarkupFor(options: PostOptions | undefined):
         inline_keyboard: [
           [
             {
-              text: "🔍 Analizar PR",
+              text: triageButtons.analyzePr,
               callback_data: data,
             },
           ],
@@ -98,8 +98,8 @@ function replyMarkupFor(options: PostOptions | undefined):
       return {
         inline_keyboard: [
           [
-            { text: "✅ Aprobar", callback_data: `${TRIAGE_APPROVE_PREFIX}${verdictId}` },
-            { text: "❌ Cancelar", callback_data: `${TRIAGE_CANCEL_PREFIX}${verdictId}` },
+            { text: triageButtons.approve, callback_data: `${TRIAGE_APPROVE_PREFIX}${verdictId}` },
+            { text: triageButtons.cancel, callback_data: `${TRIAGE_CANCEL_PREFIX}${verdictId}` },
           ],
         ],
       };
@@ -108,11 +108,11 @@ function replyMarkupFor(options: PostOptions | undefined):
       return {
         inline_keyboard: [
           [
-            { text: "📤 Enviar cambios", callback_data: `${TRIAGE_REQUEST_CHANGES_PREFIX}${verdictId}` },
-            { text: "✏️ Editar comentario", callback_data: `${TRIAGE_EDIT_PREFIX}${verdictId}` },
+            { text: triageButtons.requestChanges, callback_data: `${TRIAGE_REQUEST_CHANGES_PREFIX}${verdictId}` },
+            { text: triageButtons.editComment, callback_data: `${TRIAGE_EDIT_PREFIX}${verdictId}` },
           ],
           [
-            { text: "❌ Cancelar", callback_data: `${TRIAGE_CANCEL_PREFIX}${verdictId}` },
+            { text: triageButtons.cancel, callback_data: `${TRIAGE_CANCEL_PREFIX}${verdictId}` },
           ],
         ],
       };

@@ -139,8 +139,8 @@ export function aiConnectFormPage(): Response {
 </head>
 <body>
   <h1>${escapeHtmlAttr(aiConnectPageCopy.formHeading)}</h1>
-  <p class="warn">${escapeHtmlAttr(aiConnectPageCopy.formWarning)}</p>
-  <p class="hint">${escapeHtmlAttr(aiConnectPageCopy.formHint)}</p>
+  <p class="warn">${escapeHtmlAttr(aiConnectPageCopy.formWarningPrefix)}<strong>${escapeHtmlAttr(aiConnectPageCopy.formWarningCommand)}</strong>${escapeHtmlAttr(aiConnectPageCopy.formWarningSuffix)}</p>
+  <p class="hint">${escapeHtmlAttr(aiConnectPageCopy.formHintPrefix)}<strong>${escapeHtmlAttr(aiConnectPageCopy.formHintScope)}</strong>${escapeHtmlAttr(aiConnectPageCopy.formHintSuffix)}</p>
   <form method="POST" action="/ai/connect" autocomplete="off">
     <input id="token" type="hidden" name="token" value="">
     <label for="account_id">${escapeHtmlAttr(aiConnectPageCopy.accountIdLabel)}</label>

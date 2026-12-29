@@ -33,6 +33,7 @@ import {
   roleCopy,
   setupCopy,
   teamResolutionCopy,
+  triageButtons,
   triageCommandCopy,
 } from "../../src/adapters/telegram/copy";
 
@@ -111,6 +112,7 @@ const CATALOGS: Array<[string, Catalog]> = [
     } as unknown as Catalog,
   ],
   ["triageCopy", triageCopy as unknown as Catalog],
+  ["triageButtons", triageButtons as unknown as Catalog],
   ["triageCommandCopy", triageCommandCopy as unknown as Catalog],
   ["aiConnectPageCopy", aiConnectPageCopy as unknown as Catalog],
   ["githubCallbackPageCopy", githubCallbackPageCopy as unknown as Catalog],

@@ -85,17 +85,19 @@ function formatReviewLocallyMessage(
   url: string,
   reasons: readonly PreFilterReason[],
 ): string {
-  return fitTelegramLimit(
-    [
-      triageCopy.reviewLocallyHeader(repo, prNumber),
-      title,
-      "",
-      triageCopy.preFilterIntro,
-      ...reasons.map(formatPreFilterReason),
-      "",
-      url,
-    ].join("\n"),
+  const header = [
+    triageCopy.reviewLocallyHeader(repo, prNumber),
+    fitTelegramLimit(title, 300),
+    "",
+    triageCopy.preFilterIntro,
+  ].join("\n");
+  const footer = `\n\n${url}`;
+  const reasonsBudget = Math.max(100, REPLY_MAX - header.length - 1 - footer.length);
+  const reasonsBlock = fitTelegramLimit(
+    reasons.map(formatPreFilterReason).join("\n"),
+    reasonsBudget,
   );
+  return `${header}\n${reasonsBlock}${footer}`;
 }
 
 function formatVerdictMessage(

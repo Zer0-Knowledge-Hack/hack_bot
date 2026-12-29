@@ -76,4 +76,13 @@ describe("sanitizeReviewComment", () => {
 
     expect(sanitizeReviewComment(input)).toBe("```a()``` should be renamed for clarity.");
   });
+
+  it("preserves legitimate review lines starting with -- followed by model names and real technical prose", () => {
+    const input = [
+      "-- Gemini client leaks the socket on timeout",
+      "-- copilot flag is unused in config",
+    ].join("\n");
+
+    expect(sanitizeReviewComment(input)).toBe(input);
+  });
 });

@@ -433,15 +433,30 @@ export const triageCommandCopy = {
   pathsNone: "(ninguna)",
   actionApproved: "Aprobación enviada",
   actionRequestedChanges: "Cambios solicitados",
+  memoryPrefsLabel: "Preferencias:",
+  memoryCriteriaLabel: "Criterios:",
+  memorySkillLabel: "Skill (.md):",
+};
+
+export const triageButtons = {
+  analyzePr: "🔍 Analizar PR",
+  approve: "✅ Aprobar",
+  cancel: "❌ Cancelar",
+  requestChanges: "📤 Enviar cambios",
+  editComment: "✏️ Editar comentario",
 };
 
 export const aiConnectPageCopy = {
   formTitle: "Conectar Workers AI",
   formHeading: "Conectar Cloudflare Workers AI",
-  formWarning:
-    "Este enlace de un solo uso vincula estas credenciales únicamente con la cuenta de Telegram que ejecutó /ai connect. No abras enlaces compartidos por otras personas.",
-  formHint:
-    "Tus credenciales se cifran con AES-GCM y nunca pasan por Telegram. Usa un token con permisos de Workers AI (Read + Edit).",
+  formWarningPrefix:
+    "Este enlace de un solo uso vincula estas credenciales únicamente con la cuenta de Telegram que ejecutó ",
+  formWarningCommand: "/ai connect",
+  formWarningSuffix: ". No abras enlaces compartidos por otras personas.",
+  formHintPrefix:
+    "Tus credenciales se cifran con AES-GCM y nunca pasan por Telegram. Usa un token con permisos de ",
+  formHintScope: "Workers AI (Read + Edit)",
+  formHintSuffix: ".",
   accountIdLabel: "Cloudflare Account ID (32 caracteres hex)",
   apiTokenLabel: "Workers AI API Token",
   submitButton: "Guardar credenciales",

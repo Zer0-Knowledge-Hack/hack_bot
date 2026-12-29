@@ -41,8 +41,11 @@ const ATTRIBUTION_LINE_PATTERNS: readonly RegExp[] = [
     "i",
   ),
   // Standalone model signature lines: `-- Claude`, `-- Claude Opus 5`, `— GPT-4o mini`, `-- Gemini 2.5 Pro`.
+  // Restrict trailing tokens strictly to model/tier/version identifiers so
+  // legitimate review lines like `-- Gemini client leaks the socket` or
+  // `-- copilot flag is unused` are never stripped.
   new RegExp(
-    `^\\s*(?:--|—|–)\\s*(?:🤖\\s*)?[*_\`~]*(?:${LB}claude${RB}|${LB}gpt(?:-?\\d+(?:\\.\\d+)?[a-z]?)?${RB}|${LB}chatgpt${RB}|${LB}gemini${RB}|${LB}copilot${RB}|${LB}workers\\s*ai${RB}|${LB}ai${RB}(?:\\s+assistant)?|${LB}llm${RB})(?:[\\s/._-]+[A-Za-z0-9._-]+){0,4}[*_\`~]*\\s*$`,
+    `^\\s*(?:--|—|–)\\s*(?:🤖\\s*)?[*_\`~]*(?:${LB}claude${RB}|${LB}gpt(?:-?\\d+(?:\\.\\d+)?[a-z]?)?${RB}|${LB}chatgpt${RB}|${LB}gemini${RB}|${LB}copilot${RB}|${LB}workers\\s*ai${RB}|${LB}ai${RB}(?:\\s+assistant)?|${LB}llm${RB})(?:[\\s/._-]+(?:opus|sonnet|haiku|pro|flash|mini|nano|turbo|code|max|ultra|lite|preview|instruct|chat|thinking|assistant|coder|o[1-9]|v?\\d+(?:\\.\\d+)*[a-z]?))*[*_\`~]*\\s*$`,
     "i",
   ),
 ];

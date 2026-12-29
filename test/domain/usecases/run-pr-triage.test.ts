@@ -257,4 +257,25 @@ describe("runPrTriage", () => {
       "parte del diff fue truncada u omitida",
     );
   });
+
+  it("preserves the PR URL within 4096 chars when many sensitive paths trigger review_locally", async () => {
+    const manySensitiveFiles = Array.from({ length: 120 }, (_, i) => ({
+      filename: `contracts/very-long-directory-name/ModuleNumber${i}Implementation.sol`,
+      status: "modified",
+      additions: 1,
+      deletions: 0,
+    }));
+    const { deps, runChat } = makeDeps({
+      githubPrReader: {
+        getPullRequest: vi.fn(async () => basePr({ files: manySensitiveFiles })),
+      },
+    });
+
+    const outcome = await runPrTriage(baseJob(), 1, deps);
+    expect(outcome).toEqual({ kind: "ack" });
+    expect(runChat).not.toHaveBeenCalled();
+    const postedText = (deps.chatPublisher as ReturnType<typeof fakeChatPublisher>).posted[0]!.text;
+    expect(postedText.length).toBeLessThanOrEqual(4096);
+    expect(postedText.endsWith("https://github.com/acme/webapp/pull/42")).toBe(true);
+  });
 });
