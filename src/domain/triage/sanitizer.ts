@@ -40,15 +40,89 @@ const ATTRIBUTION_LINE_PATTERNS: readonly RegExp[] = [
     `^\\s*(?:[-*•>]\\s*)?(?:🤖\\s*)?[*_\`~]*(?:generado|creado|escrito|revisado|asistido)\\s+(?:por|con)\\s+[\\[*_\`~]*(?:${LB}ia${RB}|${LB}ai${RB}|un\\s+modelo|${LB}workers\\s*ai${RB}|${LB}claude${RB}|${LB}gpt${RB}|${LB}gemini${RB}|${LB}copilot${RB}|${LB}bot${RB}).*$`,
     "i",
   ),
-  // Standalone model signature lines: `-- Claude`, `-- Claude Opus 5`, `— GPT-4o mini`, `-- Gemini 2.5 Pro`.
-  // Restrict trailing tokens strictly to model/tier/version identifiers so
-  // legitimate review lines like `-- Gemini client leaks the socket` or
-  // `-- copilot flag is unused` are never stripped.
-  new RegExp(
-    `^\\s*(?:--|—|–)\\s*(?:🤖\\s*)?[*_\`~]*(?:${LB}claude${RB}|${LB}gpt(?:-?\\d+(?:\\.\\d+)?[a-z]?)?${RB}|${LB}chatgpt${RB}|${LB}gemini${RB}|${LB}copilot${RB}|${LB}workers\\s*ai${RB}|${LB}ai${RB}(?:\\s+assistant)?|${LB}llm${RB})(?:[\\s/._-]+(?:opus|sonnet|haiku|pro|flash|mini|nano|turbo|code|max|ultra|lite|preview|instruct|chat|thinking|assistant|coder|o[1-9]|v?\\d+(?:\\.\\d+)*[a-z]?))*[*_\`~]*\\s*$`,
-    "i",
-  ),
 ];
+
+const MODEL_SIGNATURE_PREFIX_RE = /^\s*(?:--|—|–)\s*(?:🤖\s*)?(.+)$/;
+const MODEL_BRAND_TOKENS = new Set([
+  "claude",
+  "gpt",
+  "chatgpt",
+  "gemini",
+  "copilot",
+  "ai",
+  "llm",
+  "glm",
+  "qwen",
+]);
+const MODEL_TIER_TOKENS = new Set([
+  "ai",
+  "opus",
+  "sonnet",
+  "haiku",
+  "fable",
+  "mythos",
+  "pro",
+  "flash",
+  "mini",
+  "nano",
+  "turbo",
+  "code",
+  "codex",
+  "cli",
+  "max",
+  "ultra",
+  "lite",
+  "preview",
+  "instruct",
+  "chat",
+  "thinking",
+  "assistant",
+  "coder",
+  "advanced",
+  "exp",
+  "experimental",
+  "glm",
+  "qwen",
+  "claude",
+  "gpt",
+  "gemini",
+  "a3b",
+  "fp8",
+]);
+const MODEL_VERSION_TOKEN_RE = /^(?:v?\d+(?:\.\d+)*[a-z]?|gpt\d+[a-z]?|o[1-9]|qwen\d+|glm\d+(?:\.\d+)?|\d+b)$/i;
+
+// Linear-time (ReDoS-free) check for standalone model signature lines such as
+// `-- Claude Opus 5`, `-- Claude Fable 5.2`, `-- Workers AI GLM-4.7 Flash`,
+// `-- GPT-5 Codex`, `-- Gemini 2.0 Flash Exp`, while preserving real review
+// lines like `-- Gemini client leaks the socket`.
+function isModelSignatureLine(trimmed: string): boolean {
+  const match = MODEL_SIGNATURE_PREFIX_RE.exec(trimmed);
+  if (!match) return false;
+  const cleaned = match[1]!.replace(/^[*_`~]+|[*_`~]+$/g, "").trim();
+  if (!cleaned) return false;
+
+  const rawTokens = cleaned.split(/[\s/_-]+/).filter(Boolean);
+  if (rawTokens.length === 0) return false;
+
+  const tokens = rawTokens.map((t) => t.replace(/^[*_`~]+|[*_`~]+$/g, "").toLowerCase()).filter(Boolean);
+  if (tokens.length === 0) return false;
+
+  let startIdx = 1;
+  const first = tokens[0]!;
+  if (first === "workers" && tokens[1] === "ai") {
+    startIdx = 2;
+  } else if (!MODEL_BRAND_TOKENS.has(first) && !/^gpt\d+[a-z]?$/i.test(first)) {
+    return false;
+  }
+
+  for (let i = startIdx; i < tokens.length; i++) {
+    const tok = tokens[i]!;
+    if (!MODEL_TIER_TOKENS.has(tok) && !MODEL_VERSION_TOKEN_RE.test(tok)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const INLINE_ATTRIBUTION_PATTERNS: readonly RegExp[] = [
   new RegExp(
@@ -63,7 +137,10 @@ const FENCE_OPEN_RE = /^\s*(`{3,}|~{3,})(.*)$/;
 function isAttributionLine(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed) return false;
-  return ATTRIBUTION_LINE_PATTERNS.some((pattern) => pattern.test(trimmed));
+  return (
+    isModelSignatureLine(trimmed) ||
+    ATTRIBUTION_LINE_PATTERNS.some((pattern) => pattern.test(trimmed))
+  );
 }
 
 // Deterministically strips AI attribution lines, Co-Authored-By/Assisted-by

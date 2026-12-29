@@ -85,4 +85,26 @@ describe("sanitizeReviewComment", () => {
 
     expect(sanitizeReviewComment(input)).toBe(input);
   });
+
+  it("strips real model signature variants and runs in linear time on pathological version strings (no ReDoS)", () => {
+    const input = [
+      "Add a null check here.",
+      "-- Claude Fable 5.2",
+      "-- Claude AI",
+      "-- Workers AI GLM-4.7 Flash",
+      "-- GPT-5 Codex",
+      "-- Gemini CLI",
+      "-- Gemini Advanced",
+      "-- Gemini 2.0 Flash Exp",
+    ].join("\n");
+
+    expect(sanitizeReviewComment(input)).toBe("Add a null check here.");
+
+    const pathological = `-- claude ${"1.".repeat(30)}1 !`;
+    const start = performance.now();
+    const result = sanitizeReviewComment(pathological);
+    const elapsedMs = performance.now() - start;
+    expect(result).toBe(pathological);
+    expect(elapsedMs).toBeLessThan(100);
+  });
 });
