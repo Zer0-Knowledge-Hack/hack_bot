@@ -10,6 +10,7 @@ import {
   buildBot,
   buildClickUp,
   buildClickUpNotifier,
+  buildDailyDigest,
   buildGithubRouter,
   buildHackathonConsumer,
 } from "./composition";
@@ -23,6 +24,7 @@ import {
   TRANSIENT_RETRY_DELAY_S,
   type RunHackathonJobDeps,
 } from "./domain/usecases/run-hackathon-job";
+import { runDailyDigest, type RunDailyDigestDeps } from "./domain/usecases/run-daily-digest";
 import { routeGithubEvent } from "./domain/usecases/route-github-event";
 import type { Env } from "./env";
 
@@ -365,7 +367,47 @@ async function handleMessage(
   }
 }
 
+export interface ScheduledControllerLike {
+  readonly scheduledTime: number;
+  readonly cron?: string;
+}
+
+type BuildDailyDigestDeps = (env: Env) => RunDailyDigestDeps;
+
+// Hourly UTC cron entrypoint for personal daily DM digests. Never throws:
+// unexpected errors are logged by error name (and ConfigError fixed reason)
+// so Cloudflare Workers does not silently drop observability.
+export function createScheduledHandler(
+  buildDeps: BuildDailyDigestDeps,
+  handlerLogger: Logger = logger,
+) {
+  return async (
+    controller: ScheduledControllerLike,
+    env: Env,
+  ): Promise<void> => {
+    try {
+      const deps = buildDeps(env);
+      const summary = await runDailyDigest(
+        { nowMs: controller.scheduledTime },
+        deps,
+      );
+      handlerLogger.log({
+        event: "daily-digest-cron",
+        outcome: summary.failed > 0 && summary.sent === 0 ? "error" : "ok",
+      });
+    } catch (err) {
+      handlerLogger.log({
+        event: "daily-digest-cron",
+        outcome: "error",
+        errorCode: err instanceof Error ? err.name : "UnknownError",
+        ...(err instanceof ConfigError ? { reason: err.message } : {}),
+      });
+    }
+  };
+}
+
 export default {
   fetch: app.fetch,
   queue: createQueueHandler((env) => buildHackathonConsumer(env)),
+  scheduled: createScheduledHandler((env) => buildDailyDigest(env)),
 };

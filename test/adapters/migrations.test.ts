@@ -26,6 +26,9 @@ describe("migrations/0001_init.sql", () => {
       // clickup_webhook_events and clickup_webhooks: migrations/0010_clickup_webhooks.sql
       "clickup_webhook_events",
       "clickup_webhooks",
+      // digest_deliveries, team_digest_settings, user_digest_preferences:
+      // migrations/0014_digest_settings.sql
+      "digest_deliveries",
       "dm_selections",
       // feedback_notes: migrations/0006_feedback_inbox.sql
       "feedback_notes",
@@ -46,7 +49,9 @@ describe("migrations/0001_init.sql", () => {
       "nl_confirmations",
       "profile_fields",
       "repo_topic_links",
+      "team_digest_settings",
       "teams",
+      "user_digest_preferences",
     ]);
   });
 
@@ -624,6 +629,48 @@ describe("migrations/0005_natural_language_text.sql", () => {
           1000,
           1000,
         )
+        .run(),
+    ).rejects.toThrow(/CHECK/i);
+  });
+});
+
+describe("migrations/0014_digest_settings.sql", () => {
+  it("enforces FK and CHECK constraints on team_digest_settings, user_digest_preferences, and digest_deliveries", async () => {
+    await env.DB.prepare(
+      "INSERT INTO teams (id, telegram_chat_id, created_at) VALUES (?, ?, ?)",
+    )
+      .bind("team-digest-mig", 9101, 0)
+      .run();
+
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO team_digest_settings (team_id, enabled, hour_utc, updated_at) VALUES (?, ?, ?, ?)",
+      )
+        .bind("team-digest-mig", 1, 24, 0)
+        .run(),
+    ).rejects.toThrow(/CHECK/i);
+
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO team_digest_settings (team_id, enabled, hour_utc, updated_at) VALUES (?, ?, ?, ?)",
+      )
+        .bind("missing-team-digest", 1, 9, 0)
+        .run(),
+    ).rejects.toThrow(/FOREIGN KEY/i);
+
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO user_digest_preferences (team_id, telegram_user_id, opted_out, updated_at) VALUES (?, ?, ?, ?)",
+      )
+        .bind("team-digest-mig", 42, 2, 0)
+        .run(),
+    ).rejects.toThrow(/CHECK/i);
+
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO digest_deliveries (team_id, telegram_user_id, utc_day, sent_at) VALUES (?, ?, ?, ?)",
+      )
+        .bind("team-digest-mig", 42, "2026-01", 0)
         .run(),
     ).rejects.toThrow(/CHECK/i);
   });

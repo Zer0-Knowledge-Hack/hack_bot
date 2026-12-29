@@ -289,3 +289,18 @@ export class TrackerWriteUncertainError extends DomainError {
     super(message);
   }
 }
+
+// Read-only GitHub App API failure (auth/network/non-2xx). Fixed, non-sensitive
+// reason code only; never carries tokens, keys, or raw HTTP bodies.
+export type GithubFailureReason =
+  | "auth-failed"
+  | "rate-limited"
+  | "http-error"
+  | "network"
+  | "bad-response";
+
+export class GithubUnavailableError extends DomainError {
+  constructor(message: string, readonly reason: GithubFailureReason) {
+    super(message);
+  }
+}

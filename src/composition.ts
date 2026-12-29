@@ -17,6 +17,7 @@ import { createWorkersAiWhisper } from "./adapters/llm/workers-ai-whisper";
 import { createWorkersAiFeedbackSynthesizer } from "./adapters/llm/workers-ai-feedback-synthesizer";
 import { createTelegramVoiceDownloader } from "./adapters/telegram/voice";
 import { createD1DmSelectionRepo } from "./adapters/d1/dm-selection-repo";
+import { createD1DigestSettingsRepo } from "./adapters/d1/digest-settings-repo";
 import { createD1GithubOrgClaimRepo } from "./adapters/d1/github-org-claim-repo";
 import { createD1MemberRepo } from "./adapters/d1/member-repo";
 import { createD1MembershipRepo } from "./adapters/d1/membership-repo";
@@ -41,8 +42,12 @@ import { createTelegramChatPublisher } from "./adapters/telegram/chat-publisher"
 import { createTelegramForumTopicManager } from "./adapters/telegram/forum-topic-manager";
 import { createChatAdminChecker } from "./adapters/telegram/chat-admin-checker";
 import { registerCommands } from "./adapters/telegram/commands";
+import { formatDailyDigest } from "./adapters/telegram/pending-format";
+import { createGithubAppAuth, type GithubAppAuth } from "./adapters/github/app-auth";
+import { createGithubRestClient } from "./adapters/github/rest-client";
 import { ConfigError } from "./config-error";
-import type { ChatPublisher, FieldCipher, TaskTracker } from "./domain/ports";
+import type { ChatPublisher, FieldCipher, GithubPendingSource, TaskTracker } from "./domain/ports";
+import type { RunDailyDigestDeps } from "./domain/usecases/run-daily-digest";
 import type { RunHackathonJobDeps } from "./domain/usecases/run-hackathon-job";
 import type { RouteGithubEventDeps } from "./domain/usecases/route-github-event";
 import type { BotFullInfo } from "grammy/types";
@@ -58,6 +63,9 @@ import type { Env } from "./env";
 // and immutable for the isolate's lifetime, which is the intended
 // exception here).
 const cipherCache = new Map<string, FieldCipher>();
+// Isolate-scoped GitHub App auth cache so installation access tokens are reused
+// across requests within the same isolate (keyed by appId + installationId + key).
+const githubAppAuthCache = new Map<string, GithubAppAuth>();
 
 function getOrBuildCipher(rawKeyRing: string): FieldCipher {
   const cached = cipherCache.get(rawKeyRing);
@@ -168,6 +176,29 @@ export function buildTaskTracker(env: Env): TaskTracker | undefined {
   return buildClickUp(env)?.tracker;
 }
 
+// Fail gracefully: when any GitHub App credential is missing/blank, returns
+// undefined so `/pending` and the daily digest continue serving ClickUp tasks.
+export function buildGithubPendingSource(
+  env: Env,
+  fetchFn: typeof fetch = (input, init) => fetch(input, init),
+): GithubPendingSource | undefined {
+  const appId = env.GITHUB_APP_ID?.trim() ?? "";
+  const privateKeyPem = env.GITHUB_APP_PRIVATE_KEY?.trim() ?? "";
+  const installationId = env.GITHUB_APP_INSTALLATION_ID?.trim() ?? "";
+  if (!appId || !privateKeyPem || !installationId) return undefined;
+
+  const cacheKey = `${appId}|${installationId}|${privateKeyPem}`;
+  let auth = githubAppAuthCache.get(cacheKey);
+  if (!auth) {
+    auth = createGithubAppAuth(
+      { appId, privateKeyPem, installationId },
+      { fetch: fetchFn, clock },
+    );
+    githubAppAuthCache.set(cacheKey, auth);
+  }
+  return createGithubRestClient({ auth, fetch: fetchFn });
+}
+
 export function buildBot(env: Env) {
   const cipher = getOrBuildCipher(env.PII_KEYRING);
   const logger = createSafeLogger();
@@ -199,6 +230,8 @@ export function buildBot(env: Env) {
     modelId: nlModelPrimary,
   });
   const clickUp = buildClickUp(env);
+  const githubPendingSource = buildGithubPendingSource(env);
+  const digestSettingsRepo = createD1DigestSettingsRepo(env.DB);
 
   registerCommands(bot, {
     teamRepo,
@@ -236,6 +269,8 @@ export function buildBot(env: Env) {
     speechToText,
     voiceDownloader,
     feedbackSynthesizer,
+    githubPendingSource,
+    digestSettingsRepo,
   });
 
   return bot;
@@ -295,5 +330,37 @@ export function buildHackathonConsumer(
     logger: createSafeLogger(),
     primaryModel,
     fallbackModel,
+  };
+}
+
+export interface DailyDigestAdapters {
+  chatPublisher: ChatPublisher;
+  githubPendingSource?: GithubPendingSource;
+}
+
+// Composition for the hourly `scheduled()` daily DM digest.
+export function buildDailyDigest(
+  env: Env,
+  adapters: Partial<DailyDigestAdapters> = {},
+): RunDailyDigestDeps {
+  const cipher = getOrBuildCipher(env.PII_KEYRING);
+  const clickUp = buildClickUp(env);
+  const githubPendingSource =
+    "githubPendingSource" in adapters
+      ? adapters.githubPendingSource
+      : buildGithubPendingSource(env);
+
+  return {
+    digestSettingsRepo: createD1DigestSettingsRepo(env.DB),
+    memberRepo: createD1MemberRepo(env.DB),
+    membershipRepo: createD1MembershipRepo(env.DB, idGen, clock),
+    profileRepo: createD1ProfileRepo(env.DB, idGen, clock, cipher),
+    repoTopicLinkRepo: createD1RepoTopicLinkRepo(env.DB),
+    taskTracker: clickUp?.tracker,
+    trackerSettingsRepo: createD1TrackerSettingsRepo(env.DB),
+    githubPendingSource,
+    chatPublisher: adapters.chatPublisher ?? createTelegramChatPublisher(new Api(env.BOT_TOKEN)),
+    logger: createSafeLogger(),
+    formatDigest: formatDailyDigest,
   };
 }

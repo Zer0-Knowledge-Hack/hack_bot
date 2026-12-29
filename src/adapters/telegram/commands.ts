@@ -17,8 +17,10 @@ import type { MembershipId, TeamId } from "../../domain/ids";
 import type {
   ChatAdminChecker,
   Clock,
+  DigestSettingsRepo,
   DmSelectionRepo,
   FeedbackRepo,
+  GithubPendingSource,
   TaskTracker,
   TrackerAccounts,
   TrackerSettingsRepo,
@@ -43,6 +45,7 @@ import { runCommand } from "./command-outcome";
 import { InlineKeyboard } from "grammy";
 import { isPrivateChat, registerTeamPicker } from "./team-picker";
 import { registerClickUpCommands, type ClickUpCommandDeps } from "./clickup-commands";
+import { registerPendingCommands } from "./pending-commands";
 import { registerNaturalLanguage } from "./natural-language";
 import { registerHackathonCommands } from "./hackathon-commands";
 import type { HackathonCommandDeps } from "./hackathon-commands";
@@ -104,6 +107,8 @@ export interface CommandDeps extends HackathonCommandDeps {
   feedbackSynthesizer?: FeedbackSynthesizer;
   speechToText?: SpeechToText;
   voiceDownloader?: VoiceDownloader;
+  githubPendingSource?: GithubPendingSource;
+  digestSettingsRepo?: DigestSettingsRepo;
 }
 
 const profileFields = new Set<ProfileFieldName>([
@@ -568,6 +573,11 @@ export function registerCommands(bot: Bot, deps: CommandDeps): void {
   });
 
   registerClickUpCommands(bot, {
+    ...deps,
+    resolveTeam: (ctx, event) => resolveCommandTeam(ctx, deps, event),
+  });
+
+  registerPendingCommands(bot, {
     ...deps,
     resolveTeam: (ctx, event) => resolveCommandTeam(ctx, deps, event),
   });

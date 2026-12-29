@@ -51,6 +51,12 @@
       }
     ]
   },
+  // Hourly UTC cron for team daily DM digests. Each team configures its own
+  // fixed UTC hour in `team_digest_settings`; `digest_deliveries` ensures at
+  // most one DM per user per UTC day.
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
   // Public getMe result, cached so grammY never calls getMe per request.
   // Not a secret; the token-bearing values are Worker secrets.
   "vars": {

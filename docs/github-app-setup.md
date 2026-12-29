@@ -1,0 +1,73 @@
+# GitHub App Setup (Read-Only Pending Items)
+
+`hack_bot` uses an Organization GitHub App (read-only) to list each member's
+open assigned issues and pending pull request review requests across
+repositories already linked via `/linkrepo`.
+
+If the GitHub App secrets are not configured, `/pending` and the daily DM digest
+degrade gracefully and continue serving ClickUp tasks without failing.
+
+## 1. Create the GitHub App
+
+In your GitHub organization (**Settings → Developer settings → GitHub Apps → New GitHub App**):
+
+- **GitHub App name**: e.g. `hack-bot-readonly` (must be globally unique)
+- **Homepage URL**: your bot's repository or public URL
+- **Webhook**: **Uncheck** *Active* (webhook alerts use the separate org webhook secret)
+- **Where can this GitHub App be installed?**: *Only on this account*
+
+### Repository Permissions (Exact Minimum)
+
+Grant **Read-only** access to the following three permissions (leave everything else **No access**):
+
+| Permission | Access |
+|---|---|
+| **Issues** (`issues`) | Read-only |
+| **Pull requests** (`pull_requests`) | Read-only |
+| **Checks** (`checks`) | Read-only |
+
+- **Metadata** (`metadata: read`) is added automatically by GitHub.
+
+## 2. Generate a Private Key
+
+1. After creating the app, scroll to **Private keys** and click **Generate a private key**.
+2. Save the downloaded `.pem` file securely (never commit it to git).
+3. Note the **App ID** shown at the top of the app's **General** settings page.
+
+## 3. Install the App on Your Organization
+
+1. Open **Install App** in the left sidebar and install it on your organization.
+2. Select either **All repositories** or **Only select repositories** (at minimum the repositories linked with `/linkrepo`).
+3. After installing, copy the **Installation ID** from the browser URL:
+   `https://github.com/organizations/<org>/settings/installations/<INSTALLATION_ID>`
+
+## 4. Configure Wrangler Secrets
+
+Set the three required secrets on the Worker:
+
+```bash
+npx wrangler secret put GITHUB_APP_ID
+npx wrangler secret put GITHUB_APP_INSTALLATION_ID
+npx wrangler secret put GITHUB_APP_PRIVATE_KEY
+```
+
+For `GITHUB_APP_PRIVATE_KEY`, paste the full PEM contents (both PKCS#1
+`-----BEGIN RSA PRIVATE KEY-----` and PKCS#8 `-----BEGIN PRIVATE KEY-----`
+formats are supported).
+
+For local development (`.dev.vars`), put the PEM on one line using `\n` escapes:
+
+```dotenv
+GITHUB_APP_ID=123456
+GITHUB_APP_INSTALLATION_ID=789012
+GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
+```
+
+## 5. Map Member GitHub Usernames & Enable Daily Digest
+
+1. Each member links their GitHub login in the team's data channel or DM:
+   `/profile set github_username <github-login>`
+2. An admin configures the team's fixed daily UTC digest schedule:
+   `/digest schedule 09:00`
+3. Members can check pending items anytime with `/pending` and opt out/in of
+   the daily DM digest with `/digest off` or `/digest on`.

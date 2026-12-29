@@ -294,3 +294,39 @@ export const clickupPageCopy = {
   failedTitle: "No se pudo conectar",
   failed: "El enlace ya se usó o venció. Vuelve al bot y envía /clickup.",
 };
+
+export const pendingCopy = {
+  header: "Tus pendientes:",
+  digestHeader: "Resumen diario de tus pendientes:",
+  clickUpSection: "ClickUp:",
+  githubIssuesSection: "GitHub — Issues asignados:",
+  githubReviewsSection: "GitHub — Revisiones de PR pendientes:",
+  githubItemLine: (repo: string, num: number | string, title: string, url: string) =>
+    `• ${repo}#${num}: ${title}\n  ${url}`,
+  clickUpNotConnected: "ClickUp: sin conectar (usa /clickup en privado).",
+  clickUpUnavailable: "ClickUp: no disponible en este momento.",
+  clickUpRateLimited: "ClickUp: límite temporal alcanzado, inténtalo en un minuto.",
+  githubNoUsername: "GitHub: configura tu usuario con /profile set github_username <usuario>.",
+  githubNoRepos: "GitHub: todavía no hay repositorios vinculados.",
+  githubUnavailable: "GitHub: no disponible en este momento.",
+  nothingPending: "No tienes pendientes abiertos en ClickUp ni en GitHub.",
+  noneConfigured: "Ni ClickUp ni GitHub están configurados todavía.",
+};
+
+export const digestCopy = {
+  optedOut: "Desactivé tu resumen diario por mensaje privado. Usa /digest on para reactivarlo.",
+  optedIn: "Activé tu resumen diario por mensaje privado. Usa /digest off para desactivarlo.",
+  scheduleSet: (hourUtc: number | string) =>
+    `Resumen diario del equipo programado para las ${String(hourUtc).padStart(2, "0")}:00 UTC.`,
+  scheduleOff: "Desactivé el resumen diario para este equipo.",
+  adminOnly: "Solo un administrador del equipo puede cambiar el horario del resumen diario.",
+  invalidSchedule:
+    "Horario inválido. Usa una hora UTC entera entre 0 y 23 (por ejemplo: /digest schedule 09:00) o /digest schedule off.",
+  status: (userEnabled: boolean, teamSchedule: string) =>
+    `Tu resumen diario: ${userEnabled ? "activado" : "desactivado"}.\nHorario del equipo: ${teamSchedule}.\nUsa /digest on o /digest off para cambiar tu preferencia.`,
+  teamScheduleEnabled: (hourUtc: number | string) =>
+    `todos los días a las ${String(hourUtc).padStart(2, "0")}:00 UTC`,
+  teamScheduleDisabled: "desactivado (un administrador puede activarlo con /digest schedule <hora UTC>)",
+  usage: "Uso: /digest [on|off] o (admin) /digest schedule <HH:00|off>",
+  notConfigured: "El resumen diario no está disponible.",
+};
