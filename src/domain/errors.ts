@@ -304,3 +304,53 @@ export class GithubUnavailableError extends DomainError {
     super(message);
   }
 }
+
+// --- Phase 3: Per-user Workers AI, Memory, and User-Signed GitHub Review errors ---
+
+export class UserAiNotConnectedError extends DomainError {
+  constructor() {
+    super("Per-user Workers AI credentials are not connected");
+  }
+}
+
+export class UserAiQuotaExceededError extends DomainError {
+  constructor() {
+    super("Per-user Workers AI quota exceeded");
+  }
+}
+
+export type UserAiFailureReason = "auth-failed" | "timeout" | "http-error" | "network" | "bad-response";
+
+export class UserAiUnavailableError extends DomainError {
+  constructor(message: string, readonly reason: UserAiFailureReason) {
+    super(message);
+  }
+}
+
+export class UserGithubNotConnectedError extends DomainError {
+  constructor() {
+    super("Per-user GitHub OAuth account is not connected");
+  }
+}
+
+export class UserGithubConfirmationError extends DomainError {}
+
+export class VerdictNotFoundError extends DomainError {}
+
+export type VerdictStaleReason = "voided" | "expired" | "submitted" | "sha-mismatch";
+
+export class VerdictStaleError extends DomainError {
+  constructor(message: string, readonly reason: VerdictStaleReason) {
+    super(message);
+  }
+}
+
+export class MemoryLimitExceededError extends DomainError {
+  constructor(
+    message: string,
+    readonly actualBytes: number,
+    readonly maxBytes: number,
+  ) {
+    super(message);
+  }
+}

@@ -6,6 +6,7 @@ import { mapGithubEvent } from "./adapters/github/event-mapper";
 import { verifyGithubSignature } from "./adapters/github/signature";
 import { timingSafeCompare } from "./adapters/crypto/timing-safe-compare";
 import { parseAnalysisJobMessage } from "./adapters/queue/analysis-job-message";
+import { parsePrTriageJobMessage } from "./adapters/queue/pr-triage-job-message";
 import {
   buildBot,
   buildClickUp,
@@ -14,11 +15,16 @@ import {
   buildGithubReviewNotifier,
   buildGithubRouter,
   buildHackathonConsumer,
+  buildPrTriageConsumer,
   buildStaleReviewReminder,
+  buildUserAiOnboarding,
+  buildUserGithubAccounts,
 } from "./composition";
 import { isClickUpSignature, parseClickUpEvent, verifyClickUpSignature } from "./adapters/clickup/webhook";
 import { announceTrackerEvent } from "./domain/usecases/announce-tracker-event";
+import { aiConnectFormPage, aiConnectResultPage } from "./adapters/http/ai-connect-page";
 import { clickupCallbackPage } from "./adapters/http/clickup-callback-page";
+import { githubCallbackPage } from "./adapters/http/github-callback-page";
 import { ConfigError } from "./config-error";
 import type { Logger } from "./domain/ports";
 import {
@@ -26,6 +32,11 @@ import {
   TRANSIENT_RETRY_DELAY_S,
   type RunHackathonJobDeps,
 } from "./domain/usecases/run-hackathon-job";
+import {
+  PR_TRIAGE_RETRY_DELAY_S,
+  runPrTriage,
+  type RunPrTriageDeps,
+} from "./domain/usecases/run-pr-triage";
 import {
   notifyPendingReviews,
   remindStaleReviews,
@@ -41,6 +52,96 @@ export const app = new Hono<{ Bindings: Env }>();
 const logger = createSafeLogger();
 
 app.get("/health", (c) => c.json({ status: "ok" }));
+
+// One-time HTTPS onboarding form for per-user Cloudflare Workers AI credentials.
+// Account ID and API token NEVER traverse Telegram servers and are NEVER logged.
+app.get("/ai/connect", async (c) => {
+  try {
+    const onboarding = buildUserAiOnboarding(c.env);
+    if (!onboarding) return c.notFound();
+    const token = new URL(c.req.url).searchParams.get("token") ?? "";
+    const valid = await onboarding.validateToken(token);
+    if (!valid) {
+      return aiConnectResultPage(
+        400,
+        "Enlace inválido o expirado",
+        "Este enlace expiró o ya fue utilizado. Ejecuta /ai connect en el chat privado con el bot para generar uno nuevo.",
+      );
+    }
+    return aiConnectFormPage(token);
+  } catch (err) {
+    logger.log({
+      event: "ai-connect-form",
+      outcome: "error",
+      errorCode: err instanceof Error ? err.name : "UnknownError",
+    });
+    return aiConnectResultPage(500, "Error interno", "No se pudo cargar el formulario.");
+  }
+});
+
+const aiConnectBodyLimit = bodyLimit({
+  maxSize: 16 * 1024,
+  onError: (c) => c.text("Payload Too Large", 413),
+});
+
+app.post("/ai/connect", aiConnectBodyLimit, async (c) => {
+  try {
+    const onboarding = buildUserAiOnboarding(c.env);
+    if (!onboarding) return c.notFound();
+    const form = await c.req.parseBody();
+    const token = typeof form.token === "string" ? form.token : "";
+    const accountId = typeof form.account_id === "string" ? form.account_id : "";
+    const apiToken = typeof form.api_token === "string" ? form.api_token : "";
+
+    const result = await onboarding.submitCredentials({ token, accountId, apiToken });
+    if (result.kind === "invalid-token") {
+      logger.log({ event: "ai-connect-submit", outcome: "refused", reason: "invalid-token" });
+      return aiConnectResultPage(
+        400,
+        "Enlace inválido o expirado",
+        "El enlace expiró o ya fue utilizado. Ejecuta /ai connect en el chat privado para generar uno nuevo.",
+      );
+    }
+    if (result.kind === "invalid-input") {
+      logger.log({ event: "ai-connect-submit", outcome: "refused", reason: result.reason });
+      return aiConnectResultPage(
+        400,
+        "Credenciales con formato inválido",
+        "Verifica que el Account ID tenga 32 caracteres hexadecimales y el API Token sea válido.",
+      );
+    }
+    logger.log({ event: "ai-connect-submit", outcome: "ok" });
+    return aiConnectResultPage(
+      200,
+      "Workers AI conectado",
+      "Tus credenciales se guardaron cifradas. Ya puedes cerrar esta pestaña y volver a Telegram.",
+    );
+  } catch (err) {
+    logger.log({
+      event: "ai-connect-submit",
+      outcome: "error",
+      errorCode: err instanceof Error ? err.name : "UnknownError",
+    });
+    return aiConnectResultPage(500, "Error interno", "No se pudieron guardar las credenciales.");
+  }
+});
+
+// Per-user GitHub OAuth callback for user-signed PR review submission.
+app.get("/github/callback", async (c) => {
+  try {
+    const accounts = buildUserGithubAccounts(c.env);
+    if (!accounts) return c.notFound();
+    const result = await accounts.completeCallback(new URL(c.req.url).searchParams);
+    return githubCallbackPage(result);
+  } catch (err) {
+    logger.log({
+      event: "github-oauth-callback",
+      outcome: "error",
+      errorCode: err instanceof Error ? err.name : "UnknownError",
+    });
+    return githubCallbackPage(null);
+  }
+});
 
 // Where the ClickUp login sends the browser back. The query carries a one-time
 // code and state, so only the error name is logged.
@@ -338,22 +439,70 @@ export interface QueueMessageLike {
 }
 
 export interface QueueBatchLike {
+  readonly queue?: string;
   readonly messages: readonly QueueMessageLike[];
 }
 
 type BuildConsumerDeps = (env: Env) => RunHackathonJobDeps;
+type BuildPrTriageDeps = (env: Env) => RunPrTriageDeps;
 
 // design.md "Consumer (`queue()` handler)": shape-validates each body,
-// runs `runHackathonJob`, and maps its `JobOutcome` to `ack()`/`retry()`.
-// It never throws: a malformed or unknown-version message is acked and
-// logged (redelivery can never fix it); anything unexpected is logged by
-// error name only and retried, leaving the D1 job row as source of truth.
-export function createQueueHandler(buildDeps: BuildConsumerDeps, handlerLogger: Logger = logger) {
+// dispatches `pr-triage` batches to `runPrTriage` and `hackathon-analysis`
+// batches to `runHackathonJob`, and maps each `JobOutcome` to `ack()`/`retry()`.
+// Never throws.
+export function createQueueHandler(
+  buildDeps: BuildConsumerDeps,
+  handlerLogger: Logger = logger,
+  buildPrTriageDeps?: BuildPrTriageDeps,
+) {
   return async (batch: QueueBatchLike, env: Env): Promise<void> => {
+    if (batch.queue === "pr-triage" && buildPrTriageDeps) {
+      for (const msg of batch.messages) {
+        await handlePrTriageMessage(msg, env, buildPrTriageDeps, handlerLogger);
+      }
+      return;
+    }
     for (const msg of batch.messages) {
       await handleMessage(msg, env, buildDeps, handlerLogger);
     }
   };
+}
+
+async function handlePrTriageMessage(
+  msg: QueueMessageLike,
+  env: Env,
+  buildDeps: BuildPrTriageDeps,
+  log: Logger,
+): Promise<void> {
+  const parsed = parsePrTriageJobMessage(msg.body);
+  if (parsed.kind !== "ok") {
+    log.log({
+      event: "pr-triage-consumer",
+      outcome: "error",
+      reason: parsed.kind === "malformed" ? "malformed-message" : "unsupported-version",
+    });
+    msg.ack();
+    return;
+  }
+
+  try {
+    const deps = buildDeps(env);
+    const outcome = await runPrTriage(parsed.message, msg.attempts, deps);
+    if (outcome.kind === "ack") {
+      msg.ack();
+    } else {
+      msg.retry({ delaySeconds: outcome.delaySeconds });
+    }
+  } catch (err) {
+    log.log({
+      event: "pr-triage-consumer",
+      teamId: parsed.message.teamId,
+      outcome: "error",
+      errorCode: err instanceof Error ? err.name : "UnknownError",
+      ...(err instanceof ConfigError ? { reason: err.message } : {}),
+    });
+    msg.retry({ delaySeconds: PR_TRIAGE_RETRY_DELAY_S });
+  }
 }
 
 async function handleMessage(
@@ -460,7 +609,11 @@ export function createScheduledHandler(
 
 export default {
   fetch: app.fetch,
-  queue: createQueueHandler((env) => buildHackathonConsumer(env)),
+  queue: createQueueHandler(
+    (env) => buildHackathonConsumer(env),
+    logger,
+    (env) => buildPrTriageConsumer(env),
+  ),
   scheduled: createScheduledHandler(
     (env) => buildDailyDigest(env),
     logger,

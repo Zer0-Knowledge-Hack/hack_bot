@@ -40,7 +40,10 @@
   // the message being dropped while the job stays `running`. Guarded by
   // test/config/queue-retry-window.test.ts (R4-001).
   "queues": {
-    "producers": [{ "queue": "hackathon-analysis", "binding": "HACKATHON_QUEUE" }],
+    "producers": [
+      { "queue": "hackathon-analysis", "binding": "HACKATHON_QUEUE" },
+      { "queue": "pr-triage", "binding": "PR_TRIAGE_QUEUE" }
+    ],
     "consumers": [
       {
         "queue": "hackathon-analysis",
@@ -48,6 +51,13 @@
         "max_retries": 5,
         "retry_delay": 30,
         "max_concurrency": 1
+      },
+      {
+        "queue": "pr-triage",
+        "max_batch_size": 1,
+        "max_retries": 3,
+        "retry_delay": 15,
+        "max_concurrency": 2
       }
     ]
   },

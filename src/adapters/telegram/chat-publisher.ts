@@ -15,6 +15,13 @@ export const NL_CONFIRM_NO_PREFIX = "nl:no:";
 // NL disambiguation pick: `nl:p:<uuid>:<index>`.
 export const NL_PICK_PREFIX = "nl:p:";
 
+// Phase 3 PR triage callbacks (each <= 64 bytes).
+export const TRIAGE_ANALYZE_PREFIX = "ta:";
+export const TRIAGE_APPROVE_PREFIX = "tv:ok:";
+export const TRIAGE_REQUEST_CHANGES_PREFIX = "tv:rc:";
+export const TRIAGE_EDIT_PREFIX = "tv:ed:";
+export const TRIAGE_CANCEL_PREFIX = "tv:no:";
+
 // design.md "Time budget": Telegram publish 10 s. grammY has no default
 // timeout, so each call carries its own abort signal; a timeout surfaces as
 // an HttpError and is classified `telegram-unavailable` (transient).
@@ -69,6 +76,47 @@ function replyMarkupFor(options: PostOptions | undefined):
         ],
       ],
     };
+  }
+  if (options?.analyzePr !== undefined) {
+    const data = `${TRIAGE_ANALYZE_PREFIX}${options.analyzePr.repo}:${options.analyzePr.prNumber}`;
+    if (new TextEncoder().encode(data).byteLength <= 64) {
+      return {
+        inline_keyboard: [
+          [
+            {
+              text: "🔍 Analizar PR",
+              callback_data: data,
+            },
+          ],
+        ],
+      };
+    }
+  }
+  if (options?.triageVerdict !== undefined) {
+    const { verdictId, verdict } = options.triageVerdict;
+    if (verdict === "approve") {
+      return {
+        inline_keyboard: [
+          [
+            { text: "✅ Aprobar", callback_data: `${TRIAGE_APPROVE_PREFIX}${verdictId}` },
+            { text: "❌ Cancelar", callback_data: `${TRIAGE_CANCEL_PREFIX}${verdictId}` },
+          ],
+        ],
+      };
+    }
+    if (verdict === "request_changes") {
+      return {
+        inline_keyboard: [
+          [
+            { text: "📤 Enviar cambios", callback_data: `${TRIAGE_REQUEST_CHANGES_PREFIX}${verdictId}` },
+            { text: "✏️ Editar comentario", callback_data: `${TRIAGE_EDIT_PREFIX}${verdictId}` },
+          ],
+          [
+            { text: "❌ Cancelar", callback_data: `${TRIAGE_CANCEL_PREFIX}${verdictId}` },
+          ],
+        ],
+      };
+    }
   }
   return undefined;
 }

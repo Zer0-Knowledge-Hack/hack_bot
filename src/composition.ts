@@ -48,15 +48,36 @@ import { createChatAdminChecker } from "./adapters/telegram/chat-admin-checker";
 import { registerCommands } from "./adapters/telegram/commands";
 import { formatDailyDigest } from "./adapters/telegram/pending-format";
 import { createGithubAppAuth, type GithubAppAuth } from "./adapters/github/app-auth";
+import { createGithubPrReader } from "./adapters/github/pr-reader";
 import { createGithubRestClient } from "./adapters/github/rest-client";
+import {
+  createGithubUserAccounts,
+  createGithubUserReviewClient,
+  type GithubUserAccounts,
+} from "./adapters/github/user-oauth";
+import { createD1PrTriageVerdictRepo } from "./adapters/d1/pr-triage-verdict-repo";
+import { createD1TriageMemoryRepo } from "./adapters/d1/triage-memory-repo";
+import {
+  createD1UserAiConnectTokenRepo,
+  createD1UserAiConnectionRepo,
+} from "./adapters/d1/user-ai-connection-repo";
+import { createD1UserGithubOAuthRepo } from "./adapters/d1/user-github-oauth-repo";
+import {
+  createUserAiOnboarding,
+  type UserAiOnboarding,
+} from "./adapters/http/ai-connect-page";
+import { createWorkersAiRestClient } from "./adapters/llm/workers-ai-rest-client";
+import { createQueuePrTriageQueue } from "./adapters/queue/pr-triage-job-queue";
+import { createTelegramDocumentDownloader } from "./adapters/telegram/triage-commands";
 import { ConfigError } from "./config-error";
-import type { ChatPublisher, FieldCipher, GithubPendingSource, TaskTracker } from "./domain/ports";
+import type { ChatPublisher, FieldCipher, GithubPendingSource, GithubPrReader, PerUserWorkersAiClient, TaskTracker } from "./domain/ports";
 import type {
   NotifyPendingReviewsDeps,
   RemindStaleReviewsDeps,
 } from "./domain/usecases/notify-pending-reviews";
 import type { RunDailyDigestDeps } from "./domain/usecases/run-daily-digest";
 import type { RunHackathonJobDeps } from "./domain/usecases/run-hackathon-job";
+import type { RunPrTriageDeps } from "./domain/usecases/run-pr-triage";
 import type { RouteGithubEventDeps } from "./domain/usecases/route-github-event";
 import type { BotFullInfo } from "grammy/types";
 import type { Env } from "./env";
@@ -184,12 +205,10 @@ export function buildTaskTracker(env: Env): TaskTracker | undefined {
   return buildClickUp(env)?.tracker;
 }
 
-// Fail gracefully: when any GitHub App credential is missing/blank, returns
-// undefined so `/pending` and the daily digest continue serving ClickUp tasks.
-export function buildGithubPendingSource(
+function getOrBuildGithubAppAuth(
   env: Env,
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
-): GithubPendingSource | undefined {
+): GithubAppAuth | undefined {
   const appId = env.GITHUB_APP_ID?.trim() ?? "";
   const privateKeyPem = env.GITHUB_APP_PRIVATE_KEY?.trim() ?? "";
   const installationId = env.GITHUB_APP_INSTALLATION_ID?.trim() ?? "";
@@ -204,7 +223,49 @@ export function buildGithubPendingSource(
     );
     githubAppAuthCache.set(cacheKey, auth);
   }
+  return auth;
+}
+
+// Fail gracefully: when any GitHub App credential is missing/blank, returns
+// undefined so `/pending` and the daily digest continue serving ClickUp tasks.
+export function buildGithubPendingSource(
+  env: Env,
+  fetchFn: typeof fetch = (input, init) => fetch(input, init),
+): GithubPendingSource | undefined {
+  const auth = getOrBuildGithubAppAuth(env, fetchFn);
+  if (!auth) return undefined;
   return createGithubRestClient({ auth, fetch: fetchFn });
+}
+
+export function buildUserAiOnboarding(env: Env): UserAiOnboarding | undefined {
+  const bot = httpsUrl(env.BOT_PUBLIC_URL);
+  if (!bot) return undefined;
+  const cipher = getOrBuildCipher(env.PII_KEYRING);
+  return createUserAiOnboarding({
+    tokenRepo: createD1UserAiConnectTokenRepo(env.DB),
+    connectionRepo: createD1UserAiConnectionRepo(env.DB, cipher),
+    publicOrigin: bot.origin,
+    clock,
+  });
+}
+
+export function buildUserGithubAccounts(
+  env: Env,
+  fetchFn: typeof fetch = (input, init) => fetch(input, init),
+): GithubUserAccounts | undefined {
+  const bot = httpsUrl(env.BOT_PUBLIC_URL);
+  const clientId = env.GITHUB_OAUTH_CLIENT_ID?.trim() ?? "";
+  const clientSecret = env.GITHUB_OAUTH_CLIENT_SECRET?.trim() ?? "";
+  if (!bot || !clientId || !clientSecret) return undefined;
+  const cipher = getOrBuildCipher(env.PII_KEYRING);
+  return createGithubUserAccounts({
+    clientId,
+    clientSecret,
+    redirectUri: `${bot.origin}/github/callback`,
+    repo: createD1UserGithubOAuthRepo(env.DB, cipher),
+    clock,
+    fetch: fetchFn,
+  });
 }
 
 export function buildBot(env: Env) {
@@ -240,6 +301,19 @@ export function buildBot(env: Env) {
   const clickUp = buildClickUp(env);
   const githubPendingSource = buildGithubPendingSource(env);
   const digestSettingsRepo = createD1DigestSettingsRepo(env.DB);
+  const userAiConnectionRepo = createD1UserAiConnectionRepo(env.DB, cipher);
+  const userAiOnboarding = buildUserAiOnboarding(env);
+  const userGithubOAuthRepo = createD1UserGithubOAuthRepo(env.DB, cipher);
+  const userGithubAccounts = buildUserGithubAccounts(env);
+  const githubUserReviewClient = createGithubUserReviewClient({
+    fetch: (input, init) => fetch(input, init),
+  });
+  const triageMemoryRepo = createD1TriageMemoryRepo(env.DB);
+  const prTriageVerdictRepo = createD1PrTriageVerdictRepo(env.DB);
+  const prTriageQueue = env.PR_TRIAGE_QUEUE
+    ? createQueuePrTriageQueue(env.PR_TRIAGE_QUEUE)
+    : undefined;
+  const documentDownloader = createTelegramDocumentDownloader(bot.api, env.BOT_TOKEN);
 
   registerCommands(bot, {
     teamRepo,
@@ -280,6 +354,15 @@ export function buildBot(env: Env) {
     feedbackSynthesizer,
     githubPendingSource,
     digestSettingsRepo,
+    userAiConnectionRepo,
+    userAiOnboarding,
+    userGithubAccounts,
+    userGithubOAuthRepo,
+    githubUserReviewClient,
+    triageMemoryRepo,
+    prTriageVerdictRepo,
+    prTriageQueue,
+    documentDownloader,
   });
 
   return bot;
@@ -308,6 +391,7 @@ export function buildGithubReviewNotifier(env: Env): NotifyPendingReviewsDeps {
     reviewNotificationRepo: createD1ReviewNotificationRepo(env.DB),
     githubReviewerResolver: createD1GithubReviewerResolver(env.DB),
     chatPublisher: createTelegramChatPublisher(api),
+    prTriageVerdictRepo: createD1PrTriageVerdictRepo(env.DB),
     clock,
   };
 }
@@ -364,6 +448,42 @@ export function buildHackathonConsumer(
     logger: createSafeLogger(),
     primaryModel,
     fallbackModel,
+  };
+}
+
+export interface PrTriageConsumerAdapters {
+  githubPrReader: GithubPrReader;
+  workersAiClient: PerUserWorkersAiClient;
+  chatPublisher: ChatPublisher;
+}
+
+// Composition for the dedicated `pr-triage` queue consumer. Uses per-user
+// encrypted Workers AI credentials ONLY (never `env.AI`).
+export function buildPrTriageConsumer(
+  env: Env,
+  adapters: Partial<PrTriageConsumerAdapters> = {},
+): RunPrTriageDeps {
+  const cipher = getOrBuildCipher(env.PII_KEYRING);
+  const fetchFn: typeof fetch = (input, init) => fetch(input, init);
+  let githubPrReader = adapters.githubPrReader;
+  if (!githubPrReader) {
+    const auth = getOrBuildGithubAppAuth(env, fetchFn);
+    if (!auth) {
+      throw new ConfigError("GitHub App credentials are not configured for PR triage");
+    }
+    githubPrReader = createGithubPrReader({ auth, fetch: fetchFn });
+  }
+
+  return {
+    githubPrReader,
+    userAiConnectionRepo: createD1UserAiConnectionRepo(env.DB, cipher),
+    workersAiClient: adapters.workersAiClient ?? createWorkersAiRestClient({ fetch: fetchFn }),
+    triageMemoryRepo: createD1TriageMemoryRepo(env.DB),
+    verdictRepo: createD1PrTriageVerdictRepo(env.DB),
+    chatPublisher: adapters.chatPublisher ?? createTelegramChatPublisher(new Api(env.BOT_TOKEN)),
+    clock,
+    idGen,
+    logger: createSafeLogger(),
   };
 }
 

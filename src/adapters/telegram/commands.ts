@@ -47,6 +47,7 @@ import { InlineKeyboard } from "grammy";
 import { isPrivateChat, registerTeamPicker } from "./team-picker";
 import { registerClickUpCommands, type ClickUpCommandDeps } from "./clickup-commands";
 import { registerPendingCommands } from "./pending-commands";
+import { registerTriageCommands, type TriageCommandDeps } from "./triage-commands";
 import { registerNaturalLanguage } from "./natural-language";
 import { registerHackathonCommands } from "./hackathon-commands";
 import type { HackathonCommandDeps } from "./hackathon-commands";
@@ -111,6 +112,15 @@ export interface CommandDeps extends HackathonCommandDeps {
   voiceDownloader?: VoiceDownloader;
   githubPendingSource?: GithubPendingSource;
   digestSettingsRepo?: DigestSettingsRepo;
+  userAiConnectionRepo?: TriageCommandDeps["userAiConnectionRepo"];
+  userAiOnboarding?: TriageCommandDeps["userAiOnboarding"];
+  userGithubAccounts?: TriageCommandDeps["userGithubAccounts"];
+  userGithubOAuthRepo?: TriageCommandDeps["userGithubOAuthRepo"];
+  githubUserReviewClient?: TriageCommandDeps["githubUserReviewClient"];
+  triageMemoryRepo?: TriageCommandDeps["triageMemoryRepo"];
+  prTriageVerdictRepo?: TriageCommandDeps["prTriageVerdictRepo"];
+  prTriageQueue?: TriageCommandDeps["prTriageQueue"];
+  documentDownloader?: TriageCommandDeps["documentDownloader"];
 }
 
 const profileFields = new Set<ProfileFieldName>([
@@ -580,6 +590,11 @@ export function registerCommands(bot: Bot, deps: CommandDeps): void {
   });
 
   registerPendingCommands(bot, {
+    ...deps,
+    resolveTeam: (ctx, event) => resolveCommandTeam(ctx, deps, event),
+  });
+
+  registerTriageCommands(bot, {
     ...deps,
     resolveTeam: (ctx, event) => resolveCommandTeam(ctx, deps, event),
   });
