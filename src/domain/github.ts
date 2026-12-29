@@ -31,7 +31,7 @@ export function parseRepoReference(raw: string): RepoFullName | null {
   return parseRepoFullName(url ? `${url[1]}/${url[2]}` : trimmed);
 }
 
-export type GithubEventKind = "pull_request" | "issues";
+export type GithubEventKind = "pull_request" | "issues" | "pull_request_review";
 export type GithubEventAction =
   | "opened"
   | "closed"
@@ -41,7 +41,8 @@ export type GithubEventAction =
   | "reopened"
   | "converted_to_draft"
   | "ready_for_review"
-  | "review_request_removed";
+  | "review_request_removed"
+  | "submitted";
 
 // Allowlisted fields only (design.md "Allowlisted Fields Only, No Payload
 // Storage or Logging"). `reviewer` and `actor` are logins only.
@@ -55,6 +56,7 @@ export interface GithubEvent {
   url: string;
   actor: string;
   reviewer?: string;
+  reviewerIsTeam?: boolean;
   headSha?: string;
   draft?: boolean;
 }

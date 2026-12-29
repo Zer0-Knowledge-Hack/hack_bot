@@ -131,6 +131,8 @@ export function createD1ReviewNotificationRepo(
         .prepare(
           `UPDATE github_review_notifications
            SET is_draft = ?,
+               requested_at = CASE WHEN ? = 0 AND is_draft = 1 THEN ? ELSE requested_at END,
+               last_notified_at = CASE WHEN ? = 0 AND is_draft = 1 AND last_notified_at IS NOT NULL THEN ? ELSE last_notified_at END,
                head_sha = COALESCE(?, head_sha),
                pr_title = COALESCE(?, pr_title),
                pr_url = COALESCE(?, pr_url),
@@ -139,6 +141,10 @@ export function createD1ReviewNotificationRepo(
         )
         .bind(
           draftFlag,
+          draftFlag,
+          updatedAt,
+          draftFlag,
+          updatedAt,
           meta?.headSha ?? null,
           meta?.prTitle ?? null,
           meta?.prUrl ?? null,
@@ -196,6 +202,56 @@ export function createD1ReviewNotificationRepo(
            WHERE team_id = ? AND repo = ? AND pr_number = ? AND state = 'pending'`,
         )
         .bind(updatedAt, teamId, repo, prNumber)
+        .run();
+    },
+
+    async reopenPr(
+      teamId: TeamId,
+      repo: RepoFullName,
+      prNumber: number,
+      isDraft: boolean,
+      requestedAt: number,
+      updatedAt: number,
+      meta?: { headSha?: string; prTitle?: string; prUrl?: string },
+    ): Promise<void> {
+      await db
+        .prepare(
+          `UPDATE github_review_notifications
+           SET state = 'pending',
+               is_draft = ?,
+               head_sha = COALESCE(?, head_sha),
+               pr_title = COALESCE(?, pr_title),
+               pr_url = COALESCE(?, pr_url),
+               requested_at = ?,
+               updated_at = ?
+           WHERE team_id = ? AND repo = ? AND pr_number = ? AND state = 'closed'`,
+        )
+        .bind(
+          isDraft ? 1 : 0,
+          meta?.headSha ?? null,
+          meta?.prTitle ?? null,
+          meta?.prUrl ?? null,
+          requestedAt,
+          updatedAt,
+          teamId,
+          repo,
+          prNumber,
+        )
+        .run();
+    },
+
+    async markRepoClosed(
+      teamId: TeamId,
+      repo: RepoFullName,
+      updatedAt: number,
+    ): Promise<void> {
+      await db
+        .prepare(
+          `UPDATE github_review_notifications
+           SET state = 'closed', updated_at = ?
+           WHERE team_id = ? AND repo = ? AND state = 'pending'`,
+        )
+        .bind(updatedAt, teamId, repo)
         .run();
     },
 

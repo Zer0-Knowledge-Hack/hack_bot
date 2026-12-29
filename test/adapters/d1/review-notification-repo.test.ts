@@ -93,25 +93,65 @@ describe("createD1ReviewNotificationRepo", () => {
     let stale = await repoAdapter.listStalePending(t0 + DAY_MS, DAY_MS, DAY_MS);
     expect(stale.filter((r) => r.teamId === teamId)).toHaveLength(0);
 
-    // Ready for review makes it eligible
+    // Ready for review resets requested_at to t0 + 2000 so draft time does not count
     await repoAdapter.updateDraftStatus(teamId, repo, 10, false, t0 + 2000);
     stale = await repoAdapter.listStalePending(t0 + DAY_MS, DAY_MS, DAY_MS);
+    expect(stale.filter((r) => r.teamId === teamId)).toHaveLength(0);
+    stale = await repoAdapter.listStalePending(t0 + 2000 + DAY_MS, DAY_MS, DAY_MS);
     expect(stale.filter((r) => r.teamId === teamId)).toHaveLength(1);
 
     // Marking notified activates 24h cooldown
-    await repoAdapter.markNotified(teamId, repo, 10, "ALICE", t0 + DAY_MS);
-    stale = await repoAdapter.listStalePending(t0 + DAY_MS + 12 * HOUR_MS, DAY_MS, DAY_MS);
+    await repoAdapter.markNotified(teamId, repo, 10, "ALICE", t0 + 2000 + DAY_MS);
+    stale = await repoAdapter.listStalePending(t0 + 2000 + DAY_MS + 12 * HOUR_MS, DAY_MS, DAY_MS);
     expect(stale.filter((r) => r.teamId === teamId)).toHaveLength(0);
 
-    stale = await repoAdapter.listStalePending(t0 + 2 * DAY_MS, DAY_MS, DAY_MS);
+    stale = await repoAdapter.listStalePending(t0 + 2000 + 2 * DAY_MS, DAY_MS, DAY_MS);
     expect(stale.filter((r) => r.teamId === teamId)).toHaveLength(1);
 
+    // Closing then reopening restores closed rows to pending
+    await repoAdapter.markPrClosed(teamId, repo, 10, t0 + 2000 + 2 * DAY_MS + 1);
+    expect(await repoAdapter.listPendingByPr(teamId, repo, 10)).toHaveLength(0);
+    await repoAdapter.reopenPr(
+      teamId,
+      repo,
+      10,
+      false,
+      t0 + 2000 + 2 * DAY_MS + 2,
+      t0 + 2000 + 2 * DAY_MS + 2,
+      { headSha: "sha-reopened" },
+    );
+    pending = await repoAdapter.listPendingByPr(teamId, repo, 10);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ state: "pending", headSha: "sha-reopened" });
+
     // Resolving removes it from pending and stale scans
-    await repoAdapter.markReviewerResolved(teamId, repo, 10, "alice", t0 + 2 * DAY_MS + 1);
+    await repoAdapter.markReviewerResolved(teamId, repo, 10, "alice", t0 + 2000 + 2 * DAY_MS + 3);
     pending = await repoAdapter.listPendingByPr(teamId, repo, 10);
     expect(pending).toHaveLength(0);
-    stale = await repoAdapter.listStalePending(t0 + 3 * DAY_MS, DAY_MS, DAY_MS);
+    stale = await repoAdapter.listStalePending(t0 + 2000 + 3 * DAY_MS, DAY_MS, DAY_MS);
     expect(stale.filter((r) => r.teamId === teamId)).toHaveLength(0);
+  });
+
+  it("closes all pending rows for a repo on markRepoClosed", async () => {
+    const teamId = asTeamId("rev-d1-team-close-repo");
+    const repo = parseRepoFullName("rev-org-close/app")!;
+    await seedTeamAndRepo(teamId, 810_004, "rev-org-close", repo);
+
+    const repoAdapter = createD1ReviewNotificationRepo(env.DB);
+    await repoAdapter.upsertPending(teamId, {
+      repo,
+      prNumber: 1,
+      headSha: "sha-1",
+      reviewerLogin: "alice",
+      prTitle: "PR 1",
+      prUrl: "https://github.com/rev-org-close/app/pull/1",
+      isDraft: false,
+      requestedAt: 1000,
+      lastNotifiedAt: null,
+      updatedAt: 1000,
+    });
+    await repoAdapter.markRepoClosed(teamId, repo, 2000);
+    expect(await repoAdapter.listPendingByPr(teamId, repo, 1)).toHaveLength(0);
   });
 
   it("scopes listStalePending to repos still present in repo_topic_links", async () => {

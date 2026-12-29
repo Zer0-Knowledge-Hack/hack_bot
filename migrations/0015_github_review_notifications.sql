@@ -19,6 +19,3 @@ CREATE TABLE github_review_notifications (
 
 CREATE INDEX idx_github_review_notifications_stale
   ON github_review_notifications (state, is_draft, requested_at, last_notified_at);
-
-CREATE INDEX idx_github_review_notifications_pr
-  ON github_review_notifications (team_id, repo, pr_number);

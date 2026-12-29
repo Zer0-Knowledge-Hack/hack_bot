@@ -28,6 +28,7 @@ import type {
   MembershipRepo,
   ProfileRepo,
   RepoTopicLinkRepo,
+  ReviewNotificationRepo,
   Sleep,
   TaskTracker,
   TeamRepo,
@@ -81,6 +82,7 @@ export interface ExecuteNlMutationDeps {
   logger: Logger;
   taskTracker?: TaskTracker;
   feedbackRepo?: FeedbackRepo;
+  reviewNotificationRepo?: ReviewNotificationRepo;
 }
 
 export interface ExecuteNlMutationResult {

@@ -845,6 +845,12 @@ export function fakeReviewNotificationRepo(): ReviewNotificationRepo & {
           row.prNumber === prNumber &&
           row.state === "pending"
         ) {
+          if (!isDraft && row.isDraft) {
+            row.requestedAt = updatedAt;
+            if (row.lastNotifiedAt !== null) {
+              row.lastNotifiedAt = updatedAt;
+            }
+          }
           row.isDraft = isDraft;
           if (meta?.headSha !== undefined) row.headSha = meta.headSha;
           if (meta?.prTitle !== undefined) row.prTitle = meta.prTitle;
@@ -886,6 +892,32 @@ export function fakeReviewNotificationRepo(): ReviewNotificationRepo & {
           row.prNumber === prNumber &&
           row.state === "pending"
         ) {
+          row.state = "closed";
+          row.updatedAt = updatedAt;
+        }
+      }
+    },
+    reopenPr: async (teamId, repo, prNumber, isDraft, requestedAt, updatedAt, meta) => {
+      for (const row of rows) {
+        if (
+          row.teamId === teamId &&
+          row.repo === repo &&
+          row.prNumber === prNumber &&
+          row.state === "closed"
+        ) {
+          row.state = "pending";
+          row.isDraft = isDraft;
+          row.requestedAt = requestedAt;
+          if (meta?.headSha !== undefined) row.headSha = meta.headSha;
+          if (meta?.prTitle !== undefined) row.prTitle = meta.prTitle;
+          if (meta?.prUrl !== undefined) row.prUrl = meta.prUrl;
+          row.updatedAt = updatedAt;
+        }
+      }
+    },
+    markRepoClosed: async (teamId, repo, updatedAt) => {
+      for (const row of rows) {
+        if (row.teamId === teamId && row.repo === repo && row.state === "pending") {
           row.state = "closed";
           row.updatedAt = updatedAt;
         }

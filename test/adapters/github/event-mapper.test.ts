@@ -116,6 +116,7 @@ describe("mapGithubEvent — allowlisted fields only", () => {
 
     expect(event?.action).toBe("review_requested");
     expect(event?.reviewer).toBe("core-team");
+    expect(event?.reviewerIsTeam).toBe(true);
   });
 
   it("maps an issues opened event", () => {
@@ -203,6 +204,50 @@ describe("mapGithubEvent — allowlisted fields only", () => {
 
     expect(event?.action).toBe("review_request_removed");
     expect(event?.reviewer).toBe("hubot");
+    expect(event?.reviewerIsTeam).toBeUndefined();
+  });
+
+  it("maps pull_request_review submitted with pull_request.number and review.user.login", () => {
+    const event = mapGithubEvent("pull_request_review", {
+      action: "submitted",
+      sender: { login: "alice" },
+      repository: { full_name: "Octocat/Hello-World" },
+      review: { user: { login: "alice" }, body: "should-not-leak" },
+      pull_request: {
+        number: 42,
+        title: "Fix the thing",
+        html_url: "https://github.com/octocat/hello-world/pull/42",
+        draft: false,
+        head: { sha: "sha-review" },
+      },
+    });
+
+    expect(event).toEqual({
+      org: "octocat",
+      repo: "octocat/hello-world",
+      kind: "pull_request_review",
+      action: "submitted",
+      number: 42,
+      title: "Fix the thing",
+      url: "https://github.com/octocat/hello-world/pull/42",
+      actor: "alice",
+      reviewer: "alice",
+      headSha: "sha-review",
+      draft: false,
+    });
+    expect(JSON.stringify(event)).not.toContain("should-not-leak");
+  });
+
+  it("returns null for unsupported pull_request_review actions (e.g. edited)", () => {
+    expect(
+      mapGithubEvent("pull_request_review", {
+        action: "edited",
+        sender: { login: "alice" },
+        repository: { full_name: "octocat/hello-world" },
+        review: { user: { login: "alice" } },
+        pull_request: { number: 42, title: "t", html_url: "u" },
+      }),
+    ).toBeNull();
   });
 });
 

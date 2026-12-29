@@ -255,6 +255,20 @@ export interface ReviewNotificationRepo {
     prNumber: number,
     updatedAt: number,
   ): Promise<void>;
+  reopenPr(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+    isDraft: boolean,
+    requestedAt: number,
+    updatedAt: number,
+    meta?: { headSha?: string; prTitle?: string; prUrl?: string },
+  ): Promise<void>;
+  markRepoClosed(
+    teamId: TeamId,
+    repo: RepoFullName,
+    updatedAt: number,
+  ): Promise<void>;
   markNotified(
     teamId: TeamId,
     repo: RepoFullName,
