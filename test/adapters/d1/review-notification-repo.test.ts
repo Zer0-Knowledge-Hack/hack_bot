@@ -154,6 +154,41 @@ describe("createD1ReviewNotificationRepo", () => {
     expect(await repoAdapter.listPendingByPr(teamId, repo, 1)).toHaveLength(0);
   });
 
+  it("resets both requested_at and last_notified_at on draft -> ready for previously notified rows", async () => {
+    const teamId = asTeamId("rev-d1-team-draft-reset");
+    const repo = parseRepoFullName("rev-org-draft/app")!;
+    await seedTeamAndRepo(teamId, 810_005, "rev-org-draft", repo);
+
+    const repoAdapter = createD1ReviewNotificationRepo(env.DB);
+    const t0 = 1_700_000_000_000;
+    const draftAt = t0 + HOUR_MS;
+    const readyAt = t0 + 48 * HOUR_MS;
+
+    await repoAdapter.upsertPending(teamId, {
+      repo,
+      prNumber: 20,
+      headSha: "sha-20",
+      reviewerLogin: "alice",
+      prTitle: "PR 20",
+      prUrl: "https://github.com/rev-org-draft/app/pull/20",
+      isDraft: false,
+      requestedAt: t0,
+      lastNotifiedAt: null,
+      updatedAt: t0,
+    });
+    await repoAdapter.markNotified(teamId, repo, 20, "alice", t0);
+    await repoAdapter.updateDraftStatus(teamId, repo, 20, true, draftAt);
+    await repoAdapter.updateDraftStatus(teamId, repo, 20, false, readyAt);
+
+    const pending = await repoAdapter.listPendingByPr(teamId, repo, 20);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      isDraft: false,
+      requestedAt: readyAt,
+      lastNotifiedAt: readyAt,
+    });
+  });
+
   it("scopes listStalePending to repos still present in repo_topic_links", async () => {
     const teamId = asTeamId("rev-d1-team-2");
     const repo = parseRepoFullName("rev-org-2/unlinked-later")!;

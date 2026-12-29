@@ -70,6 +70,7 @@ export interface ExecuteNlMutationDeps {
   chatAdminChecker: ChatAdminChecker;
   githubOrgClaimRepo: GithubOrgClaimRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
+  reviewNotificationRepo: ReviewNotificationRepo;
   hackathonAnalysisRepo: HackathonAnalysisRepo;
   analysisQuota: AnalysisQuota;
   analysisJobRepo: AnalysisJobRepo;
@@ -82,7 +83,6 @@ export interface ExecuteNlMutationDeps {
   logger: Logger;
   taskTracker?: TaskTracker;
   feedbackRepo?: FeedbackRepo;
-  reviewNotificationRepo?: ReviewNotificationRepo;
 }
 
 export interface ExecuteNlMutationResult {

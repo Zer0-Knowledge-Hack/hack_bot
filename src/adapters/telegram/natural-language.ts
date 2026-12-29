@@ -64,7 +64,12 @@ import {
 import { trackerErrorReplies } from "./clickup-commands";
 import { formatMyTasks } from "./clickup-format";
 import { formatMyPending } from "./pending-format";
-import type { GithubPendingSource, TaskTracker, TrackerSettingsRepo } from "../../domain/ports";
+import type {
+  GithubPendingSource,
+  ReviewNotificationRepo,
+  TaskTracker,
+  TrackerSettingsRepo,
+} from "../../domain/ports";
 import { isPrivateChat } from "./team-picker";
 import { callbackCallerLocation } from "./context";
 
@@ -78,6 +83,7 @@ export interface NaturalLanguageDeps {
   profileRepo: ProfileRepo;
   hackathonAnalysisRepo: HackathonAnalysisRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
+  reviewNotificationRepo: ReviewNotificationRepo;
   githubOrgClaimRepo: GithubOrgClaimRepo;
   analysisQuota: AnalysisQuota;
   analysisJobRepo: AnalysisJobRepo;
