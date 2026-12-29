@@ -19,6 +19,8 @@ const API_VERSION = "2022-11-28";
 const REQUEST_TIMEOUT_MS = 10_000;
 const REPOS_PER_QUERY = 8;
 const PER_PAGE = 50;
+const BATCH_PER_PAGE = 100;
+const MAX_BATCH_PAGES = 3;
 // Bound any single retry-after sleep so a Worker request never stalls.
 const MAX_RETRY_AFTER_MS = 5_000;
 
@@ -175,7 +177,9 @@ export function createGithubRestClient(
 
       const isRateLimited =
         response.status === 429 ||
-        (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0");
+        (response.status === 403 &&
+          (response.headers.get("x-ratelimit-remaining") === "0" ||
+            response.headers.get("retry-after") !== null));
       if (isRateLimited) {
         const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
         if (!rateLimitRetried && retryAfterMs !== null) {
@@ -246,7 +250,7 @@ export function createGithubRestClient(
             "issue",
           ),
           runSearch(
-            `is:pr is:open review-requested:${login} ${repoQualifiers}`,
+            `is:pr is:open user-review-requested:${login} ${repoQualifiers}`,
             allowedRepos,
             "pr",
           ),
@@ -264,8 +268,9 @@ export function createGithubRestClient(
     },
 
     // Team-level batch fetch using core REST endpoints (5,000 req/hr limit
-    // instead of Search API's 30 req/min limit): 2 requests per linked repo
-    // regardless of team size.
+    // instead of Search API's 30 req/min limit): paginates up to MAX_BATCH_PAGES
+    // pages of 100 items per repo. If still truncated, marks `hasMore: true` so
+    // callers can fall back to per-user search when needed.
     async listPendingForUsers(
       githubLogins: readonly string[],
       repos: readonly RepoFullName[],
@@ -285,26 +290,41 @@ export function createGithubRestClient(
 
       const uniqueRepos = [...new Set(repos.map((r) => r.toLowerCase() as RepoFullName))];
 
+      async function fetchPaginated(endpoint: string): Promise<{
+        items: unknown[];
+        truncated: boolean;
+      }> {
+        const all: unknown[] = [];
+        for (let page = 1; page <= MAX_BATCH_PAGES; page++) {
+          const body = await fetchGithubJson(
+            `${endpoint}&per_page=${BATCH_PER_PAGE}&page=${page}`,
+          );
+          if (!Array.isArray(body)) {
+            throw new GithubUnavailableError("Malformed GitHub repo response", "bad-response");
+          }
+          all.push(...body);
+          if (body.length < BATCH_PER_PAGE) {
+            return { items: all, truncated: false };
+          }
+        }
+        return { items: all, truncated: true };
+      }
+
       for (const repo of uniqueRepos) {
-        const [rawIssues, rawPulls] = await Promise.all([
-          fetchGithubJson(
-            `${apiBase}/repos/${repo}/issues?state=open&per_page=${PER_PAGE}&sort=updated&direction=desc`,
+        const [issuesPage, pullsPage] = await Promise.all([
+          fetchPaginated(
+            `${apiBase}/repos/${repo}/issues?state=open&sort=updated&direction=desc`,
           ),
-          fetchGithubJson(
-            `${apiBase}/repos/${repo}/pulls?state=open&per_page=${PER_PAGE}&sort=updated&direction=desc`,
+          fetchPaginated(
+            `${apiBase}/repos/${repo}/pulls?state=open&sort=updated&direction=desc`,
           ),
         ]);
 
-        if (!Array.isArray(rawIssues) || !Array.isArray(rawPulls)) {
-          throw new GithubUnavailableError("Malformed GitHub repo response", "bad-response");
-        }
-
-        const repoTruncated = rawIssues.length >= PER_PAGE || rawPulls.length >= PER_PAGE;
-        if (repoTruncated) {
+        if (issuesPage.truncated || pullsPage.truncated) {
           for (const entry of results.values()) entry.hasMore = true;
         }
 
-        for (const raw of rawIssues) {
+        for (const raw of issuesPage.items) {
           if (raw === null || typeof raw !== "object") continue;
           const item = raw as RepoIssueRawItem;
           if (item.pull_request !== undefined) continue;
@@ -328,7 +348,7 @@ export function createGithubRestClient(
           }
         }
 
-        for (const raw of rawPulls) {
+        for (const raw of pullsPage.items) {
           if (raw === null || typeof raw !== "object") continue;
           const item = raw as RepoPullRawItem;
           if (

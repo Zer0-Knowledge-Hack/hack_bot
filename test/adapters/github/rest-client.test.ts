@@ -70,7 +70,7 @@ describe("github rest-client", () => {
     expect(requestedUrls[0]).toContain("assignee%3Aalice");
     expect(requestedUrls[0]).toContain("repo%3Amyorg%2Fapp");
     expect(requestedUrls[0]).toContain("repo%3Amyorg%2Fapi");
-    expect(requestedUrls[1]).toContain("review-requested%3Aalice");
+    expect(requestedUrls[1]).toContain("user-review-requested%3Aalice");
 
     expect(result).toEqual({
       assignedIssues: [
@@ -146,6 +146,97 @@ describe("github rest-client", () => {
     expect(invalidated).toBeGreaterThanOrEqual(1);
     expect(sleeps).toEqual([2000]);
     expect(res.hasMore).toBe(true);
+  });
+
+  it("caps 401 retry to a single invalidate and throws auth-failed on persistent 401", async () => {
+    let invalidated = 0;
+    let issue401Calls = 0;
+    const auth = {
+      getInstallationToken: async () => `ghs_tok_${invalidated}`,
+      invalidate: () => {
+        invalidated += 1;
+      },
+    };
+    const client = createGithubRestClient({
+      auth,
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("is%3Apr")) {
+          return new Response(JSON.stringify({ total_count: 0, items: [] }), { status: 200 });
+        }
+        issue401Calls += 1;
+        return new Response("unauthorized", { status: 401 });
+      },
+    });
+
+    await expect(
+      client.listPendingForUser("alice", ["myorg/app" as RepoFullName]),
+    ).rejects.toMatchObject({ name: "GithubUnavailableError", reason: "auth-failed" });
+    expect(issue401Calls).toBe(2);
+    expect(invalidated).toBe(1);
+  });
+
+  it("treats 403 with retry-after (secondary rate limit) as rate-limited and retries once", async () => {
+    const sleeps: number[] = [];
+    let calls = 0;
+    const client = createGithubRestClient({
+      auth: stubAuth,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      fetch: async () => {
+        calls += 1;
+        return new Response("secondary rate limit", {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "4999", "retry-after": "1" },
+        });
+      },
+    });
+
+    await expect(
+      client.listPendingForUser("alice", ["myorg/app" as RepoFullName]),
+    ).rejects.toMatchObject({ name: "GithubUnavailableError", reason: "rate-limited" });
+    expect(sleeps.length).toBeGreaterThanOrEqual(1);
+    expect(calls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("paginates batch repo fetches beyond 50 items and marks hasMore when page cap is reached", async () => {
+    const makeIssues = (start: number, count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        number: start + idx,
+        title: `Issue ${start + idx}`,
+        html_url: `https://github.com/myorg/app/issues/${start + idx}`,
+        updated_at: "2026-05-01T00:00:00Z",
+        assignees: start + idx === 150 ? [{ login: "alice" }] : [],
+      }));
+
+    const client = createGithubRestClient({
+      auth: stubAuth,
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/pulls?")) {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("&page=1")) {
+          return new Response(JSON.stringify(makeIssues(1, 100)), { status: 200 });
+        }
+        if (url.includes("&page=2")) {
+          return new Response(JSON.stringify(makeIssues(101, 100)), { status: 200 });
+        }
+        return new Response(JSON.stringify(makeIssues(201, 100)), { status: 200 });
+      },
+    });
+
+    const byUser = await client.listPendingForUsers!(["alice", "bob"], [
+      "myorg/app" as RepoFullName,
+    ]);
+    expect(byUser.get("alice")?.assignedIssues.map((i) => i.number)).toEqual([150]);
+    expect(byUser.get("alice")?.hasMore).toBe(true);
+    expect(byUser.get("bob")?.assignedIssues).toEqual([]);
+    expect(byUser.get("bob")?.hasMore).toBe(true);
   });
 
   it("batches team pending lookup via core REST endpoints (2 calls per repo)", async () => {

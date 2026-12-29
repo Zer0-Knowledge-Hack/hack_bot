@@ -188,14 +188,16 @@ describe("listMyPending", () => {
     const r2 = await listMyPending({ teamId: TEAM, telegramUserId: USER_ID }, noRepos.deps);
     expect(r2.github).toEqual({ kind: "no-linked-repos" });
 
-    // Invalid GitHub username with search qualifiers is rejected safely
-    const badLogin = await setupDeps({
-      githubSource,
-      githubUsername: "alice is:private",
-      linkedRepos: ["org/a" as RepoFullName],
-    });
-    const r3 = await listMyPending({ teamId: TEAM, telegramUserId: USER_ID }, badLogin.deps);
-    expect(r3.github).toEqual({ kind: "no-github-username" });
+    // Invalid GitHub usernames (qualifiers, double hyphens, trailing hyphen) are rejected safely
+    for (const invalid of ["alice is:private", "a--b", "abc-", "-abc"]) {
+      const badLogin = await setupDeps({
+        githubSource,
+        githubUsername: invalid,
+        linkedRepos: ["org/a" as RepoFullName],
+      });
+      const r3 = await listMyPending({ teamId: TEAM, telegramUserId: USER_ID }, badLogin.deps);
+      expect(r3.github).toEqual({ kind: "no-github-username" });
+    }
     expect(called).toBe(false);
   });
 

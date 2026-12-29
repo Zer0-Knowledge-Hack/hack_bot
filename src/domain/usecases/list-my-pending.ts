@@ -22,7 +22,7 @@ import { listMyTasks, type MyTasksResult } from "./list-my-tasks";
 
 // GitHub username format: 1-39 chars, alphanumeric or single hyphens,
 // cannot start/end with hyphen (prevents search qualifier injection).
-const GITHUB_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const GITHUB_LOGIN_RE = /^(?=.{1,39}$)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 
 export function parseGithubLogin(raw: string | undefined): string | null {
   if (!raw) return null;

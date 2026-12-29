@@ -1,4 +1,5 @@
 import { GithubUnavailableError, PublishFailedError } from "../errors";
+import type { TeamId } from "../ids";
 import type {
   ChatPublisher,
   DigestSettingsRepo,
@@ -37,7 +38,7 @@ export interface DailyDigestSummary {
 // team across claimed linked repos (2 REST calls per repo regardless of team
 // size) to stay well within GitHub's rate limits.
 async function buildTeamGithubSource(
-  teamId: RunDailyDigestDeps extends never ? never : import("../ids").TeamId,
+  teamId: TeamId,
   eligibleRecipients: readonly TeamMemberRecipient[],
   deps: RunDailyDigestDeps,
 ): Promise<GithubPendingSource | undefined> {
@@ -82,13 +83,22 @@ async function buildTeamGithubSource(
   }
 
   return {
-    async listPendingForUser(githubLogin) {
-      return (
-        prefetched.get(githubLogin.toLowerCase()) ?? {
-          assignedIssues: [],
-          reviewRequests: [],
-        }
-      );
+    async listPendingForUser(githubLogin, userRepos) {
+      const entry = prefetched.get(githubLogin.toLowerCase());
+      if (!entry) {
+        return { assignedIssues: [], reviewRequests: [] };
+      }
+      // If the team batch hit its page cap and this user had no matches in the
+      // prefetched window, fall back to a targeted per-user search so their
+      // assignments/reviews beyond the batch window are never silently dropped.
+      if (
+        entry.hasMore &&
+        entry.assignedIssues.length === 0 &&
+        entry.reviewRequests.length === 0
+      ) {
+        return source.listPendingForUser(githubLogin, userRepos);
+      }
+      return entry;
     },
   };
 }
@@ -168,7 +178,8 @@ export async function runDailyDigest(
       }
 
       if (!hasPendingItems(pending)) {
-        if (hasSourceFailure(pending)) {
+        const truncatedEmpty = pending.github.kind === "ok" && pending.github.hasMore === true;
+        if (hasSourceFailure(pending) || truncatedEmpty) {
           summary.failed += 1;
         } else {
           summary.skippedEmpty += 1;

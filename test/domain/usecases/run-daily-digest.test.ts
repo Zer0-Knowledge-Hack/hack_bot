@@ -378,5 +378,55 @@ describe("runDailyDigest", () => {
     );
     expect(failSummary.failed).toBe(1);
     expect(failSummary.skippedEmpty).toBe(0);
+
+    // When batch fetch is truncated (hasMore: true) and a user has 0 items in the
+    // batch window, runDailyDigest falls back to listPendingForUser so items beyond
+    // the batch window are still delivered.
+    let fallbackCalls = 0;
+    const truncatedBatchSource: GithubPendingSource = {
+      async listPendingForUsers() {
+        return new Map([
+          ["alice", { assignedIssues: [], reviewRequests: [], hasMore: true }],
+        ]);
+      },
+      async listPendingForUser(login) {
+        fallbackCalls += 1;
+        expect(login).toBe("alice");
+        return {
+          assignedIssues: [
+            {
+              repo: "org/app" as RepoFullName,
+              number: 501,
+              title: "Beyond page cap",
+              url: "https://github.com/org/app/issues/501",
+              updatedAt: "",
+            },
+          ],
+          reviewRequests: [],
+        };
+      },
+    };
+    const fallbackPublisher = fakeChatPublisher();
+    const fallbackSummary = await runDailyDigest(
+      { nowMs: Date.parse("2026-05-03T11:00:00Z") },
+      {
+        digestSettingsRepo: fakeDigestRepo(
+          [{ teamId: TEAM, enabled: true, hourUtc: 11, updatedAt: 0 }],
+          [recipients[0]!],
+        ),
+        memberRepo,
+        membershipRepo,
+        profileRepo,
+        repoTopicLinkRepo,
+        githubOrgClaimRepo,
+        githubPendingSource: truncatedBatchSource,
+        chatPublisher: fallbackPublisher,
+        logger: fakeLogger(),
+        formatDigest: formatDailyDigest,
+      },
+    );
+    expect(fallbackCalls).toBe(1);
+    expect(fallbackSummary.sent).toBe(1);
+    expect(fallbackPublisher.posted[0]?.text).toContain("org/app#501");
   });
 });
