@@ -173,16 +173,38 @@ describe("copy catalogs are Spanish", () => {
     );
   });
 
-  it("the GitHub header map covers all 8 kind:action keys with Spanish text", () => {
+  it("the GitHub header map covers all 30 kind:action keys with Spanish text", () => {
     expect(Object.keys(GITHUB_ALERT_HEADERS).sort()).toEqual([
       "issues:closed",
+      "issues:converted_to_draft",
       "issues:merged",
       "issues:opened",
+      "issues:ready_for_review",
+      "issues:reopened",
+      "issues:review_request_removed",
       "issues:review_requested",
+      "issues:submitted",
+      "issues:synchronize",
       "pull_request:closed",
+      "pull_request:converted_to_draft",
       "pull_request:merged",
       "pull_request:opened",
+      "pull_request:ready_for_review",
+      "pull_request:reopened",
+      "pull_request:review_request_removed",
       "pull_request:review_requested",
+      "pull_request:submitted",
+      "pull_request:synchronize",
+      "pull_request_review:closed",
+      "pull_request_review:converted_to_draft",
+      "pull_request_review:merged",
+      "pull_request_review:opened",
+      "pull_request_review:ready_for_review",
+      "pull_request_review:reopened",
+      "pull_request_review:review_request_removed",
+      "pull_request_review:review_requested",
+      "pull_request_review:submitted",
+      "pull_request_review:synchronize",
     ]);
     for (const [key, text] of Object.entries(GITHUB_ALERT_HEADERS)) {
       expect(text.trim(), key).not.toBe("");

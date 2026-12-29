@@ -1,6 +1,6 @@
 import { AlertSendFailedError, NotFoundError } from "../errors";
 import type { AlertSendFailureClass } from "../errors";
-import { formatGithubAlert } from "../github";
+import { formatGithubAlert, shouldSendTopicAlert } from "../github";
 import type { GithubEvent } from "../github";
 import type { TeamId } from "../ids";
 import type {
@@ -15,6 +15,11 @@ export interface RouteGithubEventDeps {
   repoTopicLinkRepo: RepoTopicLinkRepo;
   teamRepo: TeamRepo;
   alertSender: AlertSender;
+  // Optional hook invoked once org claim and repo link are verified, BEFORE
+  // sending any forum topic alert. Returning/throwing here lets callers
+  // persist review tracking state first so an infrastructure 500 never causes
+  // a duplicate topic alert on GitHub redelivery.
+  beforeTopicAlert?: (teamId: TeamId) => Promise<void>;
 }
 
 export type RouteGithubEventResult =
@@ -23,6 +28,11 @@ export type RouteGithubEventResult =
   // non-sensitive classification — carried through so the HTTP adapter can
   // log a distinguishable reason without ever seeing Telegram's raw error.
   | { kind: "send-failed"; teamId: TeamId; failureClass: AlertSendFailureClass }
+  // Valid, claimed+linked repo event that intentionally does not post to the
+  // forum topic (e.g. pull_request synchronize, draft transitions,
+  // review_request_removed) while still carrying `teamId` for downstream
+  // per-member review tracking.
+  | { kind: "silent"; teamId: TeamId }
   | { kind: "ignored"; reason: "unclaimed-org" | "unlinked-repo" };
 
 // design.md "GitHub route status policy": unclaimed org or unlinked repo
@@ -44,6 +54,14 @@ export async function routeGithubEvent(
   const link = await deps.repoTopicLinkRepo.get(teamId, event.repo);
   if (!link) {
     return { kind: "ignored", reason: "unlinked-repo" };
+  }
+
+  if (deps.beforeTopicAlert) {
+    await deps.beforeTopicAlert(teamId);
+  }
+
+  if (!shouldSendTopicAlert(event)) {
+    return { kind: "silent", teamId };
   }
 
   const team = await deps.teamRepo.get(teamId);

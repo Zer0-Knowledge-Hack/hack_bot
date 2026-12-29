@@ -11,8 +11,10 @@ import {
   buildClickUp,
   buildClickUpNotifier,
   buildDailyDigest,
+  buildGithubReviewNotifier,
   buildGithubRouter,
   buildHackathonConsumer,
+  buildStaleReviewReminder,
 } from "./composition";
 import { isClickUpSignature, parseClickUpEvent, verifyClickUpSignature } from "./adapters/clickup/webhook";
 import { announceTrackerEvent } from "./domain/usecases/announce-tracker-event";
@@ -24,6 +26,11 @@ import {
   TRANSIENT_RETRY_DELAY_S,
   type RunHackathonJobDeps,
 } from "./domain/usecases/run-hackathon-job";
+import {
+  notifyPendingReviews,
+  remindStaleReviews,
+  type RemindStaleReviewsDeps,
+} from "./domain/usecases/notify-pending-reviews";
 import { runDailyDigest, type RunDailyDigestDeps } from "./domain/usecases/run-daily-digest";
 import { routeGithubEvent } from "./domain/usecases/route-github-event";
 import type { Env } from "./env";
@@ -258,7 +265,32 @@ app.post("/github/webhook", async (c) => {
 
   let result: Awaited<ReturnType<typeof routeGithubEvent>>;
   try {
-    result = await routeGithubEvent(event, buildGithubRouter(c.env));
+    const routerDeps = buildGithubRouter(c.env);
+    const shouldTrackReviews =
+      event.kind === "pull_request" || event.kind === "pull_request_review";
+    result = await routeGithubEvent(event, {
+      ...routerDeps,
+      ...(shouldTrackReviews
+        ? {
+            beforeTopicAlert: async (teamId) => {
+              const reviewResult = await notifyPendingReviews(
+                teamId,
+                event,
+                buildGithubReviewNotifier(c.env),
+              );
+              if (reviewResult.kind === "send-failed") {
+                logger.log({
+                  event: "github-review-dm",
+                  teamId,
+                  outcome: "error",
+                  errorCode: "PublishFailed",
+                  reason: reviewResult.failureClass,
+                });
+              }
+            },
+          }
+        : {}),
+    });
   } catch (err) {
     // Unexpected failure (e.g. D1) — design.md "GitHub route status
     // policy": 500, logged by error name only, so the delivery stays
@@ -291,7 +323,6 @@ app.post("/github/webhook", async (c) => {
       errorCode: "AlertSendFailed",
       reason: result.failureClass,
     });
-    return c.text("ok", 200);
   }
 
   return c.text("ok", 200);
@@ -373,20 +404,23 @@ export interface ScheduledControllerLike {
 }
 
 type BuildDailyDigestDeps = (env: Env) => RunDailyDigestDeps;
+type BuildStaleReminderDeps = (env: Env) => RemindStaleReviewsDeps;
 
-// Hourly UTC cron entrypoint for personal daily DM digests. Never throws:
-// unexpected errors are logged by error name (and ConfigError fixed reason)
-// so Cloudflare Workers does not silently drop observability.
+// Hourly UTC cron entrypoint for personal daily DM digests and stale PR review
+// reminders. Both jobs run independently so a failure in one never blocks the
+// other. Never throws: unexpected errors are logged by error name (and
+// ConfigError fixed reason) so Cloudflare Workers does not drop observability.
 export function createScheduledHandler(
-  buildDeps: BuildDailyDigestDeps,
+  buildDigestDeps: BuildDailyDigestDeps,
   handlerLogger: Logger = logger,
+  buildStaleReminderDeps?: BuildStaleReminderDeps,
 ) {
   return async (
     controller: ScheduledControllerLike,
     env: Env,
   ): Promise<void> => {
     try {
-      const deps = buildDeps(env);
+      const deps = buildDigestDeps(env);
       const summary = await runDailyDigest(
         { nowMs: controller.scheduledTime },
         deps,
@@ -403,11 +437,33 @@ export function createScheduledHandler(
         ...(err instanceof ConfigError ? { reason: err.message } : {}),
       });
     }
+
+    if (buildStaleReminderDeps) {
+      try {
+        const result = await remindStaleReviews(buildStaleReminderDeps(env));
+        handlerLogger.log({
+          event: "stale-review-reminder",
+          outcome: result.failed > 0 ? "error" : "ok",
+          reason: `sent:${result.sent},failed:${result.failed},skipped:${result.skippedUnmapped}`,
+        });
+      } catch (err) {
+        handlerLogger.log({
+          event: "stale-review-reminder",
+          outcome: "error",
+          errorCode: err instanceof Error ? err.name : "UnknownError",
+          ...(err instanceof ConfigError ? { reason: err.message } : {}),
+        });
+      }
+    }
   };
 }
 
 export default {
   fetch: app.fetch,
   queue: createQueueHandler((env) => buildHackathonConsumer(env)),
-  scheduled: createScheduledHandler((env) => buildDailyDigest(env)),
+  scheduled: createScheduledHandler(
+    (env) => buildDailyDigest(env),
+    logger,
+    (env) => buildStaleReviewReminder(env),
+  ),
 };

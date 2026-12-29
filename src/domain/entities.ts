@@ -201,3 +201,20 @@ export interface FeedbackNote {
   updatedAt: number;
 }
 
+export type ReviewNotificationState = "pending" | "resolved" | "closed";
+
+export interface PendingReviewNotification {
+  teamId: TeamId;
+  repo: RepoFullName;
+  prNumber: number;
+  headSha: string;
+  reviewerLogin: string;
+  prTitle: string;
+  prUrl: string;
+  isDraft: boolean;
+  state: ReviewNotificationState;
+  requestedAt: number;
+  lastNotifiedAt: number | null;
+  updatedAt: number;
+}
+

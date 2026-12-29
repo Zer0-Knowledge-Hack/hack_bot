@@ -16,6 +16,7 @@ import type {
   Member,
   Membership,
   NewAnalysisJob,
+  PendingReviewNotification,
   ProfileField,
   RepoTopicLink,
   Role,
@@ -38,6 +39,7 @@ import type {
   TopicCreateOptions,
   DmSelectionRepo,
   GithubOrgClaimRepo,
+  GithubReviewerResolver,
   HackathonAnalysisRepo,
   IdGen,
   LogEvent,
@@ -54,6 +56,7 @@ import type {
   ProfileRepo,
   RepoMetadataSource,
   RepoTopicLinkRepo,
+  ReviewNotificationRepo,
   TeamRepo,
   TopicCreateFailure,
 } from "../../src/domain/ports";
@@ -779,6 +782,191 @@ export function fakeFeedbackRepo(): FeedbackRepo & { rows: FeedbackNote[] } {
         }
       }
       return changed;
+    },
+  };
+}
+
+function normalizeGithubLogin(raw: string): string {
+  return raw.trim().replace(/^@/, "").toLowerCase();
+}
+
+export function fakeReviewNotificationRepo(): ReviewNotificationRepo & {
+  rows: PendingReviewNotification[];
+} {
+  const rows: PendingReviewNotification[] = [];
+  return {
+    rows,
+    upsertPending: async (teamId, input) => {
+      const reviewerLogin = normalizeGithubLogin(input.reviewerLogin);
+      const next: PendingReviewNotification = {
+        teamId,
+        repo: input.repo,
+        prNumber: input.prNumber,
+        headSha: input.headSha,
+        reviewerLogin,
+        prTitle: input.prTitle,
+        prUrl: input.prUrl,
+        isDraft: input.isDraft,
+        state: "pending",
+        requestedAt: input.requestedAt,
+        lastNotifiedAt: input.lastNotifiedAt,
+        updatedAt: input.updatedAt,
+      };
+      const idx = rows.findIndex(
+        (r) =>
+          r.teamId === teamId &&
+          r.repo === input.repo &&
+          r.prNumber === input.prNumber &&
+          r.reviewerLogin === reviewerLogin,
+      );
+      if (idx >= 0) rows[idx] = next;
+      else rows.push(next);
+    },
+    updateHeadSha: async (teamId, repo, prNumber, headSha, updatedAt, meta) => {
+      for (const row of rows) {
+        if (
+          row.teamId === teamId &&
+          row.repo === repo &&
+          row.prNumber === prNumber &&
+          row.state === "pending"
+        ) {
+          row.headSha = headSha;
+          if (meta?.prTitle !== undefined) row.prTitle = meta.prTitle;
+          if (meta?.prUrl !== undefined) row.prUrl = meta.prUrl;
+          row.updatedAt = updatedAt;
+        }
+      }
+    },
+    updateDraftStatus: async (teamId, repo, prNumber, isDraft, updatedAt, meta) => {
+      for (const row of rows) {
+        if (
+          row.teamId === teamId &&
+          row.repo === repo &&
+          row.prNumber === prNumber &&
+          row.state === "pending"
+        ) {
+          if (!isDraft && row.isDraft) {
+            row.requestedAt = updatedAt;
+            if (row.lastNotifiedAt !== null) {
+              row.lastNotifiedAt = updatedAt;
+            }
+          }
+          row.isDraft = isDraft;
+          if (meta?.headSha !== undefined) row.headSha = meta.headSha;
+          if (meta?.prTitle !== undefined) row.prTitle = meta.prTitle;
+          if (meta?.prUrl !== undefined) row.prUrl = meta.prUrl;
+          row.updatedAt = updatedAt;
+        }
+      }
+    },
+    listPendingByPr: async (teamId, repo, prNumber) =>
+      rows
+        .filter(
+          (r) =>
+            r.teamId === teamId &&
+            r.repo === repo &&
+            r.prNumber === prNumber &&
+            r.state === "pending",
+        )
+        .map((r) => ({ ...r })),
+    markReviewerResolved: async (teamId, repo, prNumber, reviewerLogin, updatedAt) => {
+      const target = normalizeGithubLogin(reviewerLogin);
+      for (const row of rows) {
+        if (
+          row.teamId === teamId &&
+          row.repo === repo &&
+          row.prNumber === prNumber &&
+          row.reviewerLogin === target &&
+          row.state === "pending"
+        ) {
+          row.state = "resolved";
+          row.updatedAt = updatedAt;
+        }
+      }
+    },
+    markPrClosed: async (teamId, repo, prNumber, updatedAt) => {
+      for (const row of rows) {
+        if (
+          row.teamId === teamId &&
+          row.repo === repo &&
+          row.prNumber === prNumber &&
+          row.state === "pending"
+        ) {
+          row.state = "closed";
+          row.updatedAt = updatedAt;
+        }
+      }
+    },
+    reopenPr: async (teamId, repo, prNumber, isDraft, requestedAt, updatedAt, meta) => {
+      for (const row of rows) {
+        if (
+          row.teamId === teamId &&
+          row.repo === repo &&
+          row.prNumber === prNumber &&
+          row.state === "closed"
+        ) {
+          row.state = "pending";
+          row.isDraft = isDraft;
+          row.requestedAt = requestedAt;
+          if (meta?.headSha !== undefined) row.headSha = meta.headSha;
+          if (meta?.prTitle !== undefined) row.prTitle = meta.prTitle;
+          if (meta?.prUrl !== undefined) row.prUrl = meta.prUrl;
+          row.updatedAt = updatedAt;
+        }
+      }
+    },
+    markRepoClosed: async (teamId, repo, updatedAt) => {
+      for (const row of rows) {
+        if (row.teamId === teamId && row.repo === repo && row.state === "pending") {
+          row.state = "closed";
+          row.updatedAt = updatedAt;
+        }
+      }
+    },
+    markNotified: async (teamId, repo, prNumber, reviewerLogin, notifiedAt) => {
+      const target = normalizeGithubLogin(reviewerLogin);
+      for (const row of rows) {
+        if (
+          row.teamId === teamId &&
+          row.repo === repo &&
+          row.prNumber === prNumber &&
+          row.reviewerLogin === target
+        ) {
+          row.lastNotifiedAt = notifiedAt;
+          row.updatedAt = notifiedAt;
+        }
+      }
+    },
+    listStalePending: async (now, staleAfterMs, cooldownMs) => {
+      const requestedBefore = now - staleAfterMs;
+      const notifiedBefore = now - cooldownMs;
+      return rows
+        .filter(
+          (r) =>
+            r.state === "pending" &&
+            !r.isDraft &&
+            r.requestedAt <= requestedBefore &&
+            (r.lastNotifiedAt === null || r.lastNotifiedAt <= notifiedBefore),
+        )
+        .map((r) => ({ ...r }));
+    },
+  };
+}
+
+export function fakeGithubReviewerResolver(
+  initial: Array<{ teamId: TeamId; githubLogin: string; telegramUserId: number }> = [],
+): GithubReviewerResolver & {
+  mappings: Array<{ teamId: TeamId; githubLogin: string; telegramUserId: number }>;
+} {
+  const mappings = [...initial];
+  return {
+    mappings,
+    findTelegramUserIdByGithubLogin: async (teamId, githubLogin) => {
+      const target = normalizeGithubLogin(githubLogin);
+      const found = mappings.find(
+        (m) => m.teamId === teamId && normalizeGithubLogin(m.githubLogin) === target,
+      );
+      return found ? found.telegramUserId : null;
     },
   };
 }

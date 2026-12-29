@@ -28,6 +28,7 @@ import type {
   MembershipRepo,
   ProfileRepo,
   RepoTopicLinkRepo,
+  ReviewNotificationRepo,
   Sleep,
   TaskTracker,
   TeamRepo,
@@ -69,6 +70,7 @@ export interface ExecuteNlMutationDeps {
   chatAdminChecker: ChatAdminChecker;
   githubOrgClaimRepo: GithubOrgClaimRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
+  reviewNotificationRepo: ReviewNotificationRepo;
   hackathonAnalysisRepo: HackathonAnalysisRepo;
   analysisQuota: AnalysisQuota;
   analysisJobRepo: AnalysisJobRepo;

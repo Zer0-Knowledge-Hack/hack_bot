@@ -97,15 +97,50 @@ export const GITHUB_ALERT_HEADERS: Readonly<
   "pull_request:closed": "PR cerrado",
   "pull_request:merged": "PR fusionado",
   "pull_request:review_requested": "Revisión solicitada",
+  "pull_request:synchronize": "PR actualizado",
+  "pull_request:reopened": "PR reabierto",
+  "pull_request:converted_to_draft": "PR pasado a borrador",
+  "pull_request:ready_for_review": "PR listo para revisión",
+  "pull_request:review_request_removed": "Solicitud de revisión retirada",
+  "pull_request:submitted": "Revisión enviada",
   "issues:opened": "Issue abierto",
   "issues:closed": "Issue cerrado",
   "issues:merged": "Issue fusionado",
   "issues:review_requested": "Revisión solicitada",
+  "issues:synchronize": "Issue actualizado",
+  "issues:reopened": "Issue reabierto",
+  "issues:converted_to_draft": "Issue pasado a borrador",
+  "issues:ready_for_review": "Issue listo para revisión",
+  "issues:review_request_removed": "Solicitud de revisión retirada",
+  "issues:submitted": "Revisión enviada",
+  "pull_request_review:opened": "Revisión abierta",
+  "pull_request_review:closed": "Revisión cerrada",
+  "pull_request_review:merged": "Revisión fusionada",
+  "pull_request_review:review_requested": "Revisión solicitada",
+  "pull_request_review:synchronize": "Revisión actualizada",
+  "pull_request_review:reopened": "Revisión reabierta",
+  "pull_request_review:converted_to_draft": "Revisión pasada a borrador",
+  "pull_request_review:ready_for_review": "Revisión lista",
+  "pull_request_review:review_request_removed": "Solicitud de revisión retirada",
+  "pull_request_review:submitted": "Revisión enviada",
 };
 
 export const githubCopy = {
   reviewerLabel: "Revisor:",
   byLabel: "Por:",
+};
+
+export const reviewNotificationCopy = {
+  immediate: (repo: string, prNumber: number, title: string, url: string) =>
+    `👀 Revisión solicitada en ${repo} #${prNumber}: ${title}\n${url}`,
+  staleReminder: (
+    repo: string,
+    prNumber: number,
+    title: string,
+    url: string,
+    hoursOpen: number,
+  ) =>
+    `⏰ Recordatorio: tienes una revisión pendiente hace ${hoursOpen}h en ${repo} #${prNumber}: ${title}\n${url}`,
 };
 
 // First line of a ClickUp notice, by kind of change. `assigned` must end with
