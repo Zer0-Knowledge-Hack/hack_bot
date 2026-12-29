@@ -96,6 +96,9 @@ describe("sanitizeReviewComment", () => {
       "-- Gemini CLI",
       "-- Gemini Advanced",
       "-- Gemini 2.0 Flash Exp",
+      "-- Qwen3-30B-A3B-FP8",
+      "-- Qwen3",
+      "-- GLM4.7 Flash",
     ].join("\n");
 
     expect(sanitizeReviewComment(input)).toBe("Add a null check here.");
@@ -106,5 +109,12 @@ describe("sanitizeReviewComment", () => {
     const elapsedMs = performance.now() - start;
     expect(result).toBe(pathological);
     expect(elapsedMs).toBeLessThan(100);
+
+    const longMarkers = `-- claude ${"*".repeat(50_000)} !`;
+    const markerStart = performance.now();
+    const markerResult = sanitizeReviewComment(longMarkers);
+    const markerElapsedMs = performance.now() - markerStart;
+    expect(markerResult).toBe(longMarkers);
+    expect(markerElapsedMs).toBeLessThan(100);
   });
 });
