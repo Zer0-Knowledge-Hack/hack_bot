@@ -63,7 +63,8 @@ import {
 } from "./chat-publisher";
 import { trackerErrorReplies } from "./clickup-commands";
 import { formatMyTasks } from "./clickup-format";
-import type { TaskTracker, TrackerSettingsRepo } from "../../domain/ports";
+import { formatMyPending } from "./pending-format";
+import type { GithubPendingSource, TaskTracker, TrackerSettingsRepo } from "../../domain/ports";
 import { isPrivateChat } from "./team-picker";
 import { callbackCallerLocation } from "./context";
 
@@ -98,6 +99,7 @@ export interface NaturalLanguageDeps {
   feedbackSynthesizer?: FeedbackSynthesizer;
   taskTracker?: TaskTracker;
   trackerSettingsRepo?: TrackerSettingsRepo;
+  githubPendingSource?: GithubPendingSource;
 }
 
 function errorCodeOf(err: unknown): string {
@@ -437,6 +439,7 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
           formatFeedbackList,
           formatFeedbackSummary,
           formatMyTasks,
+          formatMyPending,
         },
       );
       if (result.kind === "ignore") {
@@ -523,6 +526,7 @@ export function registerNaturalLanguage(bot: Bot, deps: NaturalLanguageDeps): vo
           formatFeedbackList,
           formatFeedbackSummary,
           formatMyTasks,
+          formatMyPending,
         },
       );
       if (result.kind === "ignore") {

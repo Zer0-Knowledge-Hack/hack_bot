@@ -8,11 +8,14 @@ import {
 import {
   fakeChatPublisher,
   fakeClock,
+  fakeGithubOrgClaimRepo,
   fakeIntentClassifier,
   fakeMemberRepo,
   fakeMembershipRepo,
   fakeNlClassifyQuota,
   fakeNlConfirmationRepo,
+  fakeProfileRepo,
+  fakeRepoTopicLinkRepo,
   fakeTeamRepo,
 } from "../../fakes";
 import { fakeTaskTracker, fakeTrackerSettingsRepo, TEAM } from "../../support/clickup-bot";
@@ -75,5 +78,42 @@ describe("natural language: list my tasks", () => {
     });
     const { deps } = await setup({ tracker });
     await expect(handleNaturalLanguage(input, deps)).resolves.toEqual({ kind: "reply", text: "slow down" });
+  });
+
+  it("uses merged listMyPending when githubPendingSource and formatMyPending are wired", async () => {
+    const { deps, chatPublisher } = await setup();
+    const mergedDeps = {
+      ...deps,
+      profileRepo: fakeProfileRepo(),
+      repoTopicLinkRepo: fakeRepoTopicLinkRepo(),
+      githubOrgClaimRepo: fakeGithubOrgClaimRepo(),
+      githubPendingSource: {
+        listPendingForUser: async () => ({ assignedIssues: [], reviewRequests: [] }),
+      },
+      formatMyPending: () => "MERGED PENDING",
+    } as unknown as HandleNaturalLanguageDeps;
+
+    await expect(handleNaturalLanguage(input, mergedDeps)).resolves.toEqual({
+      kind: "reply",
+      text: "sent",
+    });
+    expect(chatPublisher.posted).toEqual([{ chatId: 42, threadId: null, text: "MERGED PENDING" }]);
+
+    const failing = await setup({ publishFails: true });
+    const failingMergedDeps = {
+      ...failing.deps,
+      profileRepo: fakeProfileRepo(),
+      repoTopicLinkRepo: fakeRepoTopicLinkRepo(),
+      githubOrgClaimRepo: fakeGithubOrgClaimRepo(),
+      githubPendingSource: {
+        listPendingForUser: async () => ({ assignedIssues: [], reviewRequests: [] }),
+      },
+      formatMyPending: () => "MERGED PENDING",
+    } as unknown as HandleNaturalLanguageDeps;
+
+    await expect(handleNaturalLanguage(input, failingMergedDeps)).resolves.toEqual({
+      kind: "reply",
+      text: "open private",
+    });
   });
 });

@@ -14,10 +14,12 @@ import {
   clickupCopy,
   clickupPageCopy,
   dataChannelCopy,
+  digestCopy,
   hackathonCopy,
   joinCopy,
   participateButton,
   participateCopy,
+  pendingCopy,
   pickerCopy,
   nlCopy,
   nlConfirmButtons,
@@ -96,6 +98,14 @@ const CATALOGS: Array<[string, Catalog]> = [
     } as unknown as Catalog,
   ],
   ["clickupPageCopy", clickupPageCopy as unknown as Catalog],
+  ["pendingCopy", pendingCopy as unknown as Catalog],
+  [
+    "digestCopy",
+    {
+      ...digestCopy,
+      status: digestCopy.status(true, "todos los días a las 09:00 UTC"),
+    } as unknown as Catalog,
+  ],
 ];
 
 describe("copy catalogs are Spanish", () => {

@@ -11,6 +11,7 @@ Multi-team Telegram "team secretary" bot running on **Cloudflare Workers**, **Ho
 | **Hackathon Analysis** | Async URL analysis (`/hackathon`, `/hackathons`, `/unlinkhackathon`) via Cloudflare Queues, static/Puppeteer page fetching, and Workers AI extraction. |
 | **Natural Language & Feedback Inbox** | Natural language intent routing, voice-note transcription via Workers AI Whisper STT, and D1-backed feedback capture, listing, synthesis, and archiving. |
 | **ClickUp** | Per-user account connection in private chat (`/clickup`, `/clickup_disconnect`), own open tasks (`/mytasks` or natural language, delivered in private), task creation with confirmation (`/task` or natural language), admin setup (`/clickup_workspace`, `/clickup_list`), and task notifications in a forum topic (`/clickup_notify`, `/clickup_notify_off`). |
+| **Personal Pending & Daily Digest** | Merged ClickUp tasks + GitHub assigned issues & PR review requests (`/pending` or natural language, delivered privately) and scheduled daily DM digest (`/digest [on|off]`, admin `/digest schedule <HH:00|off>`) via hourly UTC cron (`0 * * * *`). |
 
 ## Quick Start
 
@@ -70,6 +71,7 @@ A setup made before the menu keeps announcing its one list until the admin opens
 - [AGENTS.md](AGENTS.md) — Guidance for AI agents and repo invariants.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Setup, TDD workflow, migrations, and PR checklist.
 - [docs/architecture.md](docs/architecture.md) — Hexagonal architecture, bindings, security, and D1 migrations.
+- [docs/github-app-setup.md](docs/github-app-setup.md) — Read-only GitHub App setup and Wrangler secrets for `/pending` and daily DM digests.
 - [docs/key-backup.md](docs/key-backup.md) — `PII_KEYRING` generation, secret backup, and Cloudflare setup.
 
 ## License

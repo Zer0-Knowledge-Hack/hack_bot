@@ -18,7 +18,7 @@ Adapters (src/adapters/)
   ├── clickup/   ClickUp MCP server: OAuth client, per-user tokens, TaskTracker
   ├── d1/        D1 repositories, quotas, audit log
   ├── telegram/  grammY bot, commands, NL & voice handlers, forum topics
-  ├── github/    HMAC signature verification, event mapper, repo metadata
+  ├── github/    HMAC signature verification, event mapper, repo metadata, GitHub App auth & read-only REST client
   ├── llm/       Workers AI intent classifier, extractor, Whisper STT, feedback synthesizer
   ├── browser/   Cloudflare Browser Rendering (@cloudflare/puppeteer)
   ├── http/      Safe URL fetcher & HTML-to-text extraction
@@ -37,6 +37,7 @@ Adapters (src/adapters/)
 | `GET /clickup/callback` | Browser | Spends the link's single-use `state`, exchanges the authorization code and shows a confirmation code. |
 | `POST /clickup/webhook` | ClickUp Webhook | Picks the webhook by `webhook_id`, verifies `X-Signature` (HMAC-SHA256 of the raw body) with its secret, and posts task notices to the configured topic. |
 | `queue()` | `hackathon-analysis` Queue | Consumes queued hackathon URL analysis jobs (`max_batch_size: 1`, `max_concurrency: 1`, `max_retries: 5`) with D1 lease/quota management. |
+| `scheduled()` | Hourly UTC Cron (`0 * * * *`) | Runs `runDailyDigest` for teams whose configured `hour_utc` matches the current UTC hour, enforcing per-user opt-out and once-per-UTC-day delivery idempotency. |
 
 ## Cloudflare Bindings (`wrangler.jsonc` & `src/env.ts`)
 
@@ -69,6 +70,8 @@ SQL migrations live in `migrations/` and are applied sequentially:
 10. `0010_clickup_webhooks.sql` — `clickup_webhooks` (one per team: encrypted secret, list, topic, admin) and `clickup_webhook_events` (changes already announced).
 11. `0011_clickup_user_ids.sql` — `clickup_connections.clickup_user_id`, the ClickUp user behind a login.
 12. `0012_clickup_lookup_failures.sql` — `clickup_connections.clickup_lookup_failed_at`, when reading that id last failed.
+13. `0013_clickup_follows.sql` — `clickup_follows`, per-team ClickUp folder/list/event notification selection.
+14. `0014_digest_settings.sql` — `team_digest_settings`, `user_digest_preferences`, and `digest_deliveries` for daily DM digests.
 
 ## ClickUp
 

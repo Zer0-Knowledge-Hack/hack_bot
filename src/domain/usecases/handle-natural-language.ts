@@ -32,6 +32,7 @@ import type {
   Clock,
   FeedbackRepo,
   GithubOrgClaimRepo,
+  GithubPendingSource,
   HackathonAnalysisRepo,
   IdGen,
   IntentClassifier,
@@ -48,6 +49,7 @@ import type {
 } from "../ports";
 import { proposeTask } from "./propose-task";
 import { listMyTasks, type MyTasksResult } from "./list-my-tasks";
+import { listMyPending, type MyPendingResult } from "./list-my-pending";
 import { listAnalyses } from "./list-analyses";
 import { listRepoLinks } from "./list-repo-links";
 import { readProfiles } from "./read-profiles";
@@ -155,6 +157,8 @@ export interface HandleNaturalLanguageDeps extends Omit<ResolveNlConfirmationDep
   taskTracker?: TaskTracker;
   trackerSettingsRepo?: TrackerSettingsRepo;
   formatMyTasks?: (result: MyTasksResult) => string;
+  githubPendingSource?: GithubPendingSource;
+  formatMyPending?: (result: MyPendingResult) => string;
 }
 
 export type HandleNaturalLanguageResult =
@@ -458,7 +462,42 @@ async function dispatchIntent(
         return { kind: "reply", text: copyFn(result.updatedCount) };
       }
       case "list_my_tasks": {
-        const { taskTracker, trackerSettingsRepo, formatMyTasks } = deps;
+        const {
+          taskTracker,
+          trackerSettingsRepo,
+          formatMyTasks,
+          githubPendingSource,
+          formatMyPending,
+        } = deps;
+        // When GitHub pending source is wired alongside the combined formatter,
+        // return the merged ClickUp + GitHub personal pending summary.
+        if (githubPendingSource && formatMyPending) {
+          const pending = await listMyPending(
+            { teamId: ctx.teamId, telegramUserId: ctx.callerTelegramUserId },
+            {
+              memberRepo: deps.memberRepo,
+              membershipRepo: deps.membershipRepo,
+              profileRepo: deps.profileRepo,
+              repoTopicLinkRepo: deps.repoTopicLinkRepo,
+              githubOrgClaimRepo: deps.githubOrgClaimRepo,
+              taskTracker,
+              trackerSettingsRepo,
+              githubPendingSource,
+              logger: deps.logger,
+            },
+          );
+          try {
+            await deps.chatPublisher.post(
+              ctx.callerTelegramUserId,
+              null,
+              formatMyPending(pending),
+            );
+          } catch (err) {
+            if (!(err instanceof PublishFailedError)) throw err;
+            return { kind: "reply", text: deps.copy.openPrivateFirst ?? deps.copy.unknown };
+          }
+          return { kind: "reply", text: deps.copy.tasksSentPrivately ?? deps.copy.unknown };
+        }
         if (!taskTracker || !trackerSettingsRepo || !formatMyTasks) {
           return { kind: "reply", text: deps.copy.notConfigured };
         }

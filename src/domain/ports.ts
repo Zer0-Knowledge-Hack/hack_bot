@@ -619,3 +619,72 @@ export interface TrackerSettingsRepo {
     now: number,
   ): Promise<void>;
 }
+
+// --- Personal Pending Items & Daily DM Digest (Phase 1) ---
+
+export interface GithubPendingItem {
+  repo: RepoFullName;
+  number: number;
+  title: string;
+  url: string;
+  updatedAt: string;
+}
+
+export interface GithubPendingItems {
+  assignedIssues: GithubPendingItem[];
+  reviewRequests: GithubPendingItem[];
+  hasMore?: boolean;
+}
+
+// Read-only GitHub App source scoped strictly to the team's linked repos.
+// Throws GithubUnavailableError on transient/API failures.
+export interface GithubPendingSource {
+  listPendingForUser(
+    githubLogin: string,
+    repos: readonly RepoFullName[],
+  ): Promise<GithubPendingItems>;
+  // Optional team-level batch fetch to stay well within GitHub rate limits
+  // during scheduled digests (maps lowercase login -> pending items).
+  listPendingForUsers?(
+    githubLogins: readonly string[],
+    repos: readonly RepoFullName[],
+  ): Promise<Map<string, GithubPendingItems>>;
+}
+
+export interface TeamDigestSettings {
+  teamId: TeamId;
+  enabled: boolean;
+  // Fixed UTC hour (0-23) when the daily DM digest fires for the team.
+  hourUtc: number;
+  updatedAt: number;
+}
+
+export interface TeamMemberRecipient {
+  membershipId: MembershipId;
+  memberId: MemberId;
+  telegramUserId: number;
+}
+
+export interface DigestSettingsRepo {
+  getTeamSettings(teamId: TeamId): Promise<TeamDigestSettings | null>;
+  upsertTeamSettings(settings: TeamDigestSettings): Promise<void>;
+  listEnabledTeamsForHour(hourUtc: number): Promise<TeamDigestSettings[]>;
+  isUserOptedOut(teamId: TeamId, telegramUserId: number): Promise<boolean>;
+  setUserOptOut(
+    teamId: TeamId,
+    telegramUserId: number,
+    optedOut: boolean,
+    now: number,
+  ): Promise<void>;
+  listOptedOutUserIds(teamId: TeamId): Promise<Set<number>>;
+  // Lists all members of one team with their Telegram user IDs for digest delivery.
+  listTeamRecipients(teamId: TeamId): Promise<TeamMemberRecipient[]>;
+  // Atomically claims the daily delivery slot for (teamId, telegramUserId, utcDay).
+  // Returns true if claimed now, false if already delivered on that UTC day.
+  claimDailyDelivery(
+    teamId: TeamId,
+    telegramUserId: number,
+    utcDay: string,
+    now: number,
+  ): Promise<boolean>;
+}
