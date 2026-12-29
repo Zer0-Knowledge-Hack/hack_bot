@@ -35,8 +35,9 @@ export interface DailyDigestSummary {
 }
 
 // When the GitHub adapter supports team-level batch fetching, prefetch once per
-// team across claimed linked repos (2 REST calls per repo regardless of team
-// size) to stay well within GitHub's rate limits.
+// team across claimed linked repos (2-6 paginated core REST calls per repo,
+// falling back to per-user search only if a user has 0 matches in a truncated
+// batch window) to stay well within GitHub's rate limits.
 async function buildTeamGithubSource(
   teamId: TeamId,
   eligibleRecipients: readonly TeamMemberRecipient[],

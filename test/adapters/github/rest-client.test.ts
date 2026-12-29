@@ -178,14 +178,18 @@ describe("github rest-client", () => {
 
   it("treats 403 with retry-after (secondary rate limit) as rate-limited and retries once", async () => {
     const sleeps: number[] = [];
-    let calls = 0;
+    let issue403Calls = 0;
     const client = createGithubRestClient({
       auth: stubAuth,
       sleep: async (ms) => {
         sleeps.push(ms);
       },
-      fetch: async () => {
-        calls += 1;
+      fetch: async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("is%3Apr")) {
+          return new Response(JSON.stringify({ total_count: 0, items: [] }), { status: 200 });
+        }
+        issue403Calls += 1;
         return new Response("secondary rate limit", {
           status: 403,
           headers: { "x-ratelimit-remaining": "4999", "retry-after": "1" },
@@ -196,8 +200,8 @@ describe("github rest-client", () => {
     await expect(
       client.listPendingForUser("alice", ["myorg/app" as RepoFullName]),
     ).rejects.toMatchObject({ name: "GithubUnavailableError", reason: "rate-limited" });
-    expect(sleeps.length).toBeGreaterThanOrEqual(1);
-    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(sleeps).toEqual([1000]);
+    expect(issue403Calls).toBe(2);
   });
 
   it("paginates batch repo fetches beyond 50 items and marks hasMore when page cap is reached", async () => {

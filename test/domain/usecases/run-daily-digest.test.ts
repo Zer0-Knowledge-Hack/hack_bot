@@ -428,5 +428,33 @@ describe("runDailyDigest", () => {
     expect(fallbackCalls).toBe(1);
     expect(fallbackSummary.sent).toBe(1);
     expect(fallbackPublisher.posted[0]?.text).toContain("org/app#501");
+
+    // If a truncated result still has 0 items even after per-user lookup, count as
+    // failed rather than silently skipping as empty.
+    const truncatedEmptySource: GithubPendingSource = {
+      async listPendingForUser() {
+        return { assignedIssues: [], reviewRequests: [], hasMore: true };
+      },
+    };
+    const truncatedEmptySummary = await runDailyDigest(
+      { nowMs: Date.parse("2026-05-04T11:00:00Z") },
+      {
+        digestSettingsRepo: fakeDigestRepo(
+          [{ teamId: TEAM, enabled: true, hourUtc: 11, updatedAt: 0 }],
+          [recipients[0]!],
+        ),
+        memberRepo,
+        membershipRepo,
+        profileRepo,
+        repoTopicLinkRepo,
+        githubOrgClaimRepo,
+        githubPendingSource: truncatedEmptySource,
+        chatPublisher: fakeChatPublisher(),
+        logger: fakeLogger(),
+        formatDigest: formatDailyDigest,
+      },
+    );
+    expect(truncatedEmptySummary.failed).toBe(1);
+    expect(truncatedEmptySummary.skippedEmpty).toBe(0);
   });
 });
