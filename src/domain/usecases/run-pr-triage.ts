@@ -4,6 +4,7 @@
 // No-AI-Attribution sanitization, persists the verdict bound to head_sha,
 // and DMs the user with interactive actions.
 
+import { triageCopy } from "../copy";
 import {
   GithubUnavailableError,
   PublishFailedError,
@@ -11,6 +12,7 @@ import {
   UserAiUnavailableError,
 } from "../errors";
 import type { JobOutcome, PrTriageJobMessage, PrTriageVerdict } from "../entities";
+import { REPLY_MAX } from "../hackathon/format";
 import type {
   ChatPublisher,
   Clock,
@@ -49,16 +51,25 @@ export interface RunPrTriageDeps {
   fallbackModel?: string;
 }
 
+function fitTelegramLimit(text: string, maxChars = REPLY_MAX): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars - 1)}…`;
+}
+
 function formatPreFilterReason(reason: PreFilterReason): string {
   switch (reason.kind) {
     case "draft":
-      return "- El PR está en borrador (draft).";
+      return triageCopy.reasonDraft;
     case "ci_failing":
-      return "- Los checks de CI están fallando.";
+      return triageCopy.reasonCiFailing;
+    case "ci_unavailable":
+      return triageCopy.reasonCiUnavailable;
+    case "files_truncated":
+      return triageCopy.reasonFilesTruncated;
     case "lines_exceeded":
-      return `- Supera el límite de ${reason.maxLines} líneas modificadas (${reason.totalLines} líneas).`;
+      return triageCopy.reasonLinesExceeded(reason.totalLines, reason.maxLines);
     case "sensitive_path":
-      return `- Toca ruta sensible (${reason.matchedPattern}): ${reason.path}`;
+      return triageCopy.reasonSensitivePath(reason.matchedPattern, reason.path);
   }
 }
 
@@ -69,43 +80,50 @@ function formatReviewLocallyMessage(
   url: string,
   reasons: readonly PreFilterReason[],
 ): string {
-  return [
-    `🔍 Revisar localmente: ${repo}#${prNumber}`,
-    title,
-    "",
-    "Pre-filtro determinista activado (sin llamada a IA):",
-    ...reasons.map(formatPreFilterReason),
-    "",
-    url,
-  ].join("\n");
+  return fitTelegramLimit(
+    [
+      triageCopy.reviewLocallyHeader(repo, prNumber),
+      title,
+      "",
+      triageCopy.preFilterIntro,
+      ...reasons.map(formatPreFilterReason),
+      "",
+      url,
+    ].join("\n"),
+  );
 }
 
 function formatVerdictMessage(
   verdict: PrTriageVerdict,
   title: string,
   url: string,
+  diffTruncated: boolean,
 ): string {
   const header =
     verdict.verdict === "approve"
-      ? `✅ Sugerencia: Aprobar ${verdict.repo}#${verdict.prNumber}`
+      ? triageCopy.verdictApproveHeader(verdict.repo, verdict.prNumber)
       : verdict.verdict === "request_changes"
-        ? `✏️ Sugerencia: Solicitar cambios en ${verdict.repo}#${verdict.prNumber}`
-        : `🔍 Sugerencia: Revisar localmente ${verdict.repo}#${verdict.prNumber}`;
+        ? triageCopy.verdictRequestChangesHeader(verdict.repo, verdict.prNumber)
+        : triageCopy.verdictReviewLocallyHeader(verdict.repo, verdict.prNumber);
 
   const lines = [
     header,
     title,
-    `SHA: ${verdict.headSha.slice(0, 7)}`,
-    "",
-    `Resumen:\n${verdict.summary}`,
+    triageCopy.shaLine(verdict.headSha.slice(0, 7)),
   ];
 
+  if (diffTruncated) {
+    lines.push("", triageCopy.diffTruncatedWarning);
+  }
+
+  lines.push("", `${triageCopy.summaryLabel}\n${verdict.summary}`);
+
   if (verdict.verdict !== "review_locally" && verdict.draftedComment) {
-    lines.push("", `Borrador de comentario:\n${verdict.draftedComment}`);
+    lines.push("", `${triageCopy.draftedCommentLabel}\n${verdict.draftedComment}`);
   }
 
   lines.push("", url);
-  return lines.join("\n");
+  return fitTelegramLimit(lines.join("\n"));
 }
 
 export async function runPrTriage(
@@ -135,7 +153,7 @@ export async function runPrTriage(
       await safeDmNotice(
         deps,
         message.chatId,
-        `No pude leer el PR ${message.repo}#${message.prNumber} desde GitHub. Inténtalo de nuevo más tarde.`,
+        triageCopy.githubReadFailed(message.repo, message.prNumber),
       );
       return { kind: "ack" };
     }
@@ -146,18 +164,29 @@ export async function runPrTriage(
     await safeDmNotice(
       deps,
       message.chatId,
-      `El PR ${message.repo}#${message.prNumber} ya no está abierto.\n${pr.url}`,
+      triageCopy.prNotOpen(message.repo, message.prNumber, pr.url),
     );
     return { kind: "ack" };
   }
 
   // Deterministic pre-filter BEFORE any LLM call or credential check.
+  // Include BOTH `filename` and `previousFilename` so renames out of sensitive
+  // directories cannot bypass the gate.
+  const changedPaths: string[] = [];
+  for (const f of pr.files) {
+    changedPaths.push(f.filename);
+    if (f.previousFilename) {
+      changedPaths.push(f.previousFilename);
+    }
+  }
+
   const repoRules = await deps.triageMemoryRepo.getRepoRules(message.teamId, message.repo);
   const preFilter = evaluatePrPreFilter({
     isDraft: pr.isDraft,
     ciState: pr.ciState,
     totalChangedLines: pr.totalChangedLines,
-    changedPaths: pr.files.map((f) => f.filename),
+    changedPaths,
+    filesTruncated: pr.filesTruncated,
     extraSensitivePaths: repoRules?.extraSensitivePaths,
   });
 
@@ -203,7 +232,7 @@ export async function runPrTriage(
     await safeDmNotice(
       deps,
       message.chatId,
-      `Para analizar ${message.repo}#${message.prNumber} con IA necesitas conectar tu propia cuenta de Cloudflare Workers AI.\nUsa /ai connect en este chat privado para vincular tus credenciales.`,
+      triageCopy.aiNotConnected(message.repo, message.prNumber),
     );
     deps.logger.log({
       event: "pr-triage",
@@ -219,7 +248,7 @@ export async function runPrTriage(
     deps.triageMemoryRepo.getUserMemory(message.telegramUserId),
   ]);
 
-  const promptMessages = buildPrTriageMessages({
+  const builtPrompt = buildPrTriageMessages({
     repo: pr.repo,
     prNumber: pr.prNumber,
     title: pr.title,
@@ -238,7 +267,9 @@ export async function runPrTriage(
       : undefined,
   });
 
-  const modelsToTry = [primaryModel, fallbackModel].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+  const modelsToTry = [primaryModel, fallbackModel].filter(
+    (m, idx, arr) => m && arr.indexOf(m) === idx,
+  );
   let parsed = null;
   let quotaExhausted = false;
   let authFailed = false;
@@ -248,7 +279,7 @@ export async function runPrTriage(
       const rawText = await deps.workersAiClient.runChat(
         credentials,
         modelId,
-        promptMessages,
+        builtPrompt.messages,
         AbortSignal.timeout(PR_TRIAGE_LLM_TIMEOUT_MS),
       );
       parsed = parsePrTriageOutput(rawText);
@@ -273,7 +304,7 @@ export async function runPrTriage(
     await safeDmNotice(
       deps,
       message.chatId,
-      `Tu cuota de Cloudflare Workers AI se agotó para analizar ${message.repo}#${message.prNumber}. Revísalo directamente:\n${pr.url}`,
+      triageCopy.aiQuotaExhausted(message.repo, message.prNumber, pr.url),
     );
     deps.logger.log({
       event: "pr-triage",
@@ -285,11 +316,7 @@ export async function runPrTriage(
   }
 
   if (authFailed) {
-    await safeDmNotice(
-      deps,
-      message.chatId,
-      `Tus credenciales de Cloudflare Workers AI fueron rechazadas. Vuelve a vincularlas con /ai connect o desconéctalas con /ai disconnect.`,
-    );
+    await safeDmNotice(deps, message.chatId, triageCopy.aiAuthFailed);
     deps.logger.log({
       event: "pr-triage",
       teamId: message.teamId,
@@ -304,7 +331,7 @@ export async function runPrTriage(
     await safeDmNotice(
       deps,
       message.chatId,
-      `No pude generar un veredicto válido para ${message.repo}#${message.prNumber}. Revísalo directamente:\n${pr.url}`,
+      triageCopy.invalidOutput(message.repo, message.prNumber, pr.url),
     );
     deps.logger.log({
       event: "pr-triage",
@@ -335,7 +362,7 @@ export async function runPrTriage(
 
   await deps.verdictRepo.create(verdict);
 
-  const dmText = formatVerdictMessage(verdict, pr.title, pr.url);
+  const dmText = formatVerdictMessage(verdict, pr.title, pr.url, builtPrompt.truncated);
   try {
     const dmMessageId = await deps.chatPublisher.post(
       message.chatId,
@@ -380,7 +407,7 @@ async function safeDmNotice(
   text: string,
 ): Promise<void> {
   try {
-    await deps.chatPublisher.post(chatId, null, text);
+    await deps.chatPublisher.post(chatId, null, fitTelegramLimit(text));
   } catch (err) {
     if (err instanceof PublishFailedError) {
       deps.logger.log({

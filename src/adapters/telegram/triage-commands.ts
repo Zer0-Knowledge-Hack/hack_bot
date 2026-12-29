@@ -15,6 +15,7 @@ import {
 } from "../../domain/errors";
 import { parseRepoReference } from "../../domain/github";
 import type { RepoFullName } from "../../domain/github";
+import { REPLY_MAX } from "../../domain/hackathon/format";
 import type { TeamId } from "../../domain/ids";
 import type {
   ChatPublisher,
@@ -31,7 +32,9 @@ import type {
   UserGithubOAuthRepo,
 } from "../../domain/ports";
 import {
+  TEAM_BASELINE_MAX_BYTES,
   USER_TRIAGE_MEMORY_MAX_BYTES,
+  assertTeamBaselineWithinLimit,
   assertUserMemoryWithinLimit,
   normalizeExtraSensitivePaths,
   totalUserMemoryBytes,
@@ -48,6 +51,7 @@ import {
   TRIAGE_EDIT_PREFIX,
   TRIAGE_REQUEST_CHANGES_PREFIX,
 } from "./chat-publisher";
+import { triageCommandCopy } from "./copy";
 import { isPrivateChat } from "./team-picker";
 
 export interface TriageDocumentDownloader {
@@ -71,6 +75,11 @@ export interface TriageCommandDeps {
   clock: Clock;
   logger: Logger;
   resolveTeam(ctx: Context, event: string): Promise<TeamId | null>;
+}
+
+function fitTelegramLimit(text: string, maxChars = REPLY_MAX): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars - 1)}…`;
 }
 
 function parseAnalyzeCallback(data: string): { repo: RepoFullName; prNumber: number } | null {
@@ -131,25 +140,23 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
     const userId = ctx.from?.id;
     if (userId === undefined) return;
     if (!isPrivateChat(ctx)) {
-      await ctx.reply("Usa /ai en chat privado para gestionar tu conexión de Workers AI.");
+      await ctx.reply(triageCommandCopy.aiPrivateOnly);
       return;
     }
 
     const arg = (ctx.match ?? "").trim().toLowerCase();
     if (arg === "connect") {
       if (!deps.userAiOnboarding) {
-        await ctx.reply("La conexión de Workers AI no está configurada (falta BOT_PUBLIC_URL).");
+        await ctx.reply(triageCommandCopy.aiNotConfigured);
         return;
       }
       const memberships = await deps.membershipRepo.findByUser(userId);
       if (memberships.length === 0) {
-        await ctx.reply("Primero únete a un equipo con /join antes de conectar Workers AI.");
+        await ctx.reply(triageCommandCopy.aiJoinFirst);
         return;
       }
       const { url } = await deps.userAiOnboarding.createConnectLink(userId);
-      await ctx.reply(
-        `Abre este enlace seguro de un solo uso (expira en 10 minutos) para guardar tu Cloudflare Account ID y tu API Token de Workers AI:\n${url}\n\nNunca envíes tus credenciales por Telegram.`,
-      );
+      await ctx.reply(triageCommandCopy.aiConnectLink(url));
       deps.logger.log({ event: "ai-connect-link", outcome: "ok" });
       return;
     }
@@ -160,7 +167,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       } else if (deps.userAiConnectionRepo) {
         await deps.userAiConnectionRepo.deleteCredentials(userId);
       }
-      await ctx.reply("Tus credenciales de Cloudflare Workers AI fueron eliminadas.");
+      await ctx.reply(triageCommandCopy.aiDisconnected);
       deps.logger.log({ event: "ai-disconnect", outcome: "ok" });
       return;
     }
@@ -171,13 +178,13 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         : false;
       await ctx.reply(
         connected
-          ? "Tu cuenta personal de Cloudflare Workers AI está conectada. Usa /ai disconnect para eliminarla."
-          : "No tienes una cuenta de Cloudflare Workers AI conectada. Usa /ai connect para vincularla.",
+          ? triageCommandCopy.aiStatusConnected
+          : triageCommandCopy.aiStatusDisconnected,
       );
       return;
     }
 
-    await ctx.reply("Uso: /ai connect | /ai disconnect | /ai status");
+    await ctx.reply(triageCommandCopy.aiUsage);
   });
 
   // --- /github connect | confirm <code> | disconnect | status (DM only) ---
@@ -185,11 +192,11 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
     const userId = ctx.from?.id;
     if (userId === undefined) return;
     if (!isPrivateChat(ctx)) {
-      await ctx.reply("Usa /github en chat privado para gestionar tu cuenta de GitHub.");
+      await ctx.reply(triageCommandCopy.githubPrivateOnly);
       return;
     }
     if (!deps.userGithubAccounts) {
-      await ctx.reply("La conexión OAuth de GitHub no está configurada.");
+      await ctx.reply(triageCommandCopy.githubNotConfigured);
       return;
     }
 
@@ -200,13 +207,11 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
     if (cmd === "connect") {
       const memberships = await deps.membershipRepo.findByUser(userId);
       if (memberships.length === 0) {
-        await ctx.reply("Primero únete a un equipo con /join antes de conectar GitHub.");
+        await ctx.reply(triageCommandCopy.githubJoinFirst);
         return;
       }
       const { url } = await deps.userGithubAccounts.startConnection(userId);
-      await ctx.reply(
-        `Autoriza tu cuenta de GitHub aquí para firmar tus reviews con tu propio usuario:\n${url}\n\nLuego envía el código de confirmación con /github confirm <código>.`,
-      );
+      await ctx.reply(triageCommandCopy.githubConnectLink(url));
       deps.logger.log({ event: "github-oauth-start", outcome: "ok" });
       return;
     }
@@ -214,16 +219,16 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
     if (cmd === "confirm") {
       const code = rest.join("").trim();
       if (!code) {
-        await ctx.reply("Uso: /github confirm <código>");
+        await ctx.reply(triageCommandCopy.githubConfirmUsage);
         return;
       }
       try {
         const { githubLogin } = await deps.userGithubAccounts.confirm(userId, code);
-        await ctx.reply(`Cuenta de GitHub conectada: @${githubLogin}.`);
+        await ctx.reply(triageCommandCopy.githubConnected(githubLogin));
         deps.logger.log({ event: "github-oauth-confirm", outcome: "ok" });
       } catch (err) {
         if (err instanceof UserGithubConfirmationError) {
-          await ctx.reply("Código inválido o expirado. Vuelve a ejecutar /github connect.");
+          await ctx.reply(triageCommandCopy.githubBadCode);
           deps.logger.log({ event: "github-oauth-confirm", outcome: "refused" });
           return;
         }
@@ -234,7 +239,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
 
     if (cmd === "disconnect") {
       await deps.userGithubAccounts.disconnect(userId);
-      await ctx.reply("Tu conexión OAuth de GitHub fue eliminada.");
+      await ctx.reply(triageCommandCopy.githubDisconnected);
       deps.logger.log({ event: "github-oauth-disconnect", outcome: "ok" });
       return;
     }
@@ -243,13 +248,26 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       const login = await deps.userGithubAccounts.getConnectedLogin(userId);
       await ctx.reply(
         login
-          ? `Cuenta de GitHub conectada: @${login}. Usa /github disconnect para desvincularla.`
-          : "No tienes una cuenta de GitHub conectada. Usa /github connect para vincularla.",
+          ? triageCommandCopy.githubStatusConnected(login)
+          : triageCommandCopy.githubStatusDisconnected,
       );
       return;
     }
 
-    await ctx.reply("Uso: /github connect | /github confirm <código> | /github disconnect | /github status");
+    await ctx.reply(triageCommandCopy.githubUsage);
+  });
+
+  // --- /cancel (DM escape from pending-edit mode without voiding the verdict) ---
+  bot.command("cancel", async (ctx) => {
+    const userId = ctx.from?.id;
+    if (userId === undefined || !isPrivateChat(ctx) || !deps.prTriageVerdictRepo) return;
+    const cleared = await deps.prTriageVerdictRepo.clearPendingEditForUser(
+      userId,
+      deps.clock.now(),
+    );
+    await ctx.reply(
+      cleared ? triageCommandCopy.editCancelled : triageCommandCopy.noPendingEdit,
+    );
   });
 
   // --- /memory show | set | append | prefs | clear (DM only) ---
@@ -257,11 +275,11 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
     const userId = ctx.from?.id;
     if (userId === undefined) return;
     if (!isPrivateChat(ctx)) {
-      await ctx.reply("Usa /memory en chat privado para configurar tu memoria y skills de triage.");
+      await ctx.reply(triageCommandCopy.memoryPrivateOnly);
       return;
     }
     if (!deps.triageMemoryRepo) {
-      await ctx.reply("La memoria de triage no está disponible.");
+      await ctx.reply(triageCommandCopy.memoryUnavailable);
       return;
     }
 
@@ -273,9 +291,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
     if (sub === "" || sub === "show") {
       const mem = await deps.triageMemoryRepo.getUserMemory(userId);
       if (!mem || (!mem.preferences && !mem.criteria && !mem.skillMd)) {
-        await ctx.reply(
-          "No tienes memoria ni skills guardados.\nUsa /memory set <criterios>, /memory prefs <preferencias>, o envía un archivo .md (máximo 8 KB).",
-        );
+        await ctx.reply(triageCommandCopy.memoryEmpty);
         return;
       }
       const bytes = totalUserMemoryBytes({
@@ -284,24 +300,24 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         skillMd: mem.skillMd,
       });
       const parts = [
-        `Memoria de triage (${bytes}/${USER_TRIAGE_MEMORY_MAX_BYTES} bytes):`,
+        triageCommandCopy.memoryHeader(bytes, USER_TRIAGE_MEMORY_MAX_BYTES),
         mem.preferences ? `\nPreferencias:\n${mem.preferences}` : "",
         mem.criteria ? `\nCriterios:\n${mem.criteria}` : "",
-        mem.skillMd ? `\nSkill (.md):\n${mem.skillMd.slice(0, 1500)}${mem.skillMd.length > 1500 ? "…" : ""}` : "",
+        mem.skillMd ? `\nSkill (.md):\n${mem.skillMd}` : "",
       ].filter(Boolean);
-      await ctx.reply(parts.join("\n"));
+      await ctx.reply(fitTelegramLimit(parts.join("\n")));
       return;
     }
 
     if (sub === "clear") {
       await deps.triageMemoryRepo.clearUserMemory(userId);
-      await ctx.reply("Tu memoria y skills de triage fueron eliminados.");
+      await ctx.reply(triageCommandCopy.memoryCleared);
       return;
     }
 
     if (sub === "set" || sub === "append" || sub === "prefs") {
       if (!value) {
-        await ctx.reply(`Uso: /memory ${sub} <texto>`);
+        await ctx.reply(triageCommandCopy.memorySubUsage(sub));
         return;
       }
       const existing = await deps.triageMemoryRepo.getUserMemory(userId);
@@ -321,11 +337,14 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       try {
         const bytes = assertUserMemoryWithinLimit(next);
         await deps.triageMemoryRepo.saveUserMemory(userId, next, deps.clock.now());
-        await ctx.reply(`Memoria actualizada (${bytes}/${USER_TRIAGE_MEMORY_MAX_BYTES} bytes).`);
+        await ctx.reply(triageCommandCopy.memoryUpdated(bytes, USER_TRIAGE_MEMORY_MAX_BYTES));
       } catch (err) {
         if (err instanceof MemoryLimitExceededError) {
           await ctx.reply(
-            `Se excedió el límite de ${USER_TRIAGE_MEMORY_MAX_BYTES} bytes (${err.actualBytes} bytes). Reduce el texto o usa /memory clear.`,
+            triageCommandCopy.memoryLimitExceeded(
+              USER_TRIAGE_MEMORY_MAX_BYTES,
+              err.actualBytes,
+            ),
           );
           return;
         }
@@ -334,7 +353,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       return;
     }
 
-    await ctx.reply("Uso: /memory show | /memory set <texto> | /memory append <texto> | /memory prefs <texto> | /memory clear");
+    await ctx.reply(triageCommandCopy.memoryUsage);
   });
 
   // --- /triage baseline <text> | paths <owner/repo> <p1,p2> (admin only) ---
@@ -342,7 +361,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
     const userId = ctx.from?.id;
     if (userId === undefined) return;
     if (!deps.triageMemoryRepo) {
-      await ctx.reply("La configuración de triage no está disponible.");
+      await ctx.reply(triageCommandCopy.triageUnavailable);
       return;
     }
 
@@ -354,7 +373,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       ? await deps.membershipRepo.getByMember(teamId, member.id)
       : null;
     if (!membership || membership.role !== "admin") {
-      await ctx.reply("Solo un administrador del equipo puede configurar las reglas de triage.");
+      await ctx.reply(triageCommandCopy.triageAdminOnly);
       return;
     }
 
@@ -367,14 +386,30 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       if (!rest) {
         const current = await deps.triageMemoryRepo.getTeamBaseline(teamId);
         await ctx.reply(
-          current?.criteria
-            ? `Criterios base del equipo:\n${current.criteria}`
-            : "No hay criterios base configurados. Uso: /triage baseline <texto>",
+          fitTelegramLimit(
+            current?.criteria
+              ? triageCommandCopy.baselineCurrent(current.criteria)
+              : triageCommandCopy.baselineEmpty,
+          ),
         );
         return;
       }
-      await deps.triageMemoryRepo.saveTeamBaseline(teamId, rest, deps.clock.now());
-      await ctx.reply("Criterios base del equipo actualizados.");
+      try {
+        assertTeamBaselineWithinLimit(rest);
+        await deps.triageMemoryRepo.saveTeamBaseline(teamId, rest, deps.clock.now());
+        await ctx.reply(triageCommandCopy.baselineUpdated);
+      } catch (err) {
+        if (err instanceof MemoryLimitExceededError) {
+          await ctx.reply(
+            triageCommandCopy.baselineLimitExceeded(
+              TEAM_BASELINE_MAX_BYTES,
+              err.actualBytes,
+            ),
+          );
+          return;
+        }
+        throw err;
+      }
       return;
     }
 
@@ -383,7 +418,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       const repoRef = parts[0] ?? "";
       const repo = parseRepoReference(repoRef);
       if (!repo) {
-        await ctx.reply("Uso: /triage paths <owner/repo> <ruta1,ruta2,...>");
+        await ctx.reply(triageCommandCopy.pathsUsage);
         return;
       }
       const rawPaths = parts.slice(1).join(" ");
@@ -391,20 +426,20 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         const current = await deps.triageMemoryRepo.getRepoRules(teamId, repo);
         await ctx.reply(
           current && current.extraSensitivePaths.length > 0
-            ? `Rutas sensibles extra para ${repo}: ${current.extraSensitivePaths.join(", ")}`
-            : `No hay rutas sensibles extra para ${repo}.`,
+            ? triageCommandCopy.pathsCurrent(repo, current.extraSensitivePaths.join(", "))
+            : triageCommandCopy.pathsEmpty(repo),
         );
         return;
       }
       const paths = normalizeExtraSensitivePaths(rawPaths.split(/[,\s]+/));
       await deps.triageMemoryRepo.saveRepoRules(teamId, repo, paths, deps.clock.now());
       await ctx.reply(
-        `Rutas sensibles extra actualizadas para ${repo}: ${paths.join(", ") || "(ninguna)"}`,
+        triageCommandCopy.pathsUpdated(repo, paths.join(", ") || "(ninguna)"),
       );
       return;
     }
 
-    await ctx.reply("Uso: /triage baseline <texto> | /triage paths <owner/repo> <ruta1,ruta2,...>");
+    await ctx.reply(triageCommandCopy.triageUsage);
   });
 
   // --- DM .md skill file upload (capped at 8 KB) ---
@@ -426,9 +461,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
     }
 
     if (typeof doc.file_size === "number" && doc.file_size > USER_TRIAGE_MEMORY_MAX_BYTES) {
-      await ctx.reply(
-        `El archivo .md supera el límite máximo de ${USER_TRIAGE_MEMORY_MAX_BYTES} bytes.`,
-      );
+      await ctx.reply(triageCommandCopy.skillTooLarge(USER_TRIAGE_MEMORY_MAX_BYTES));
       return;
     }
 
@@ -438,9 +471,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         USER_TRIAGE_MEMORY_MAX_BYTES,
       );
       if (utf8ByteLength(content) > USER_TRIAGE_MEMORY_MAX_BYTES) {
-        await ctx.reply(
-          `El archivo .md supera el límite máximo de ${USER_TRIAGE_MEMORY_MAX_BYTES} bytes.`,
-        );
+        await ctx.reply(triageCommandCopy.skillTooLarge(USER_TRIAGE_MEMORY_MAX_BYTES));
         return;
       }
       const existing = await deps.triageMemoryRepo.getUserMemory(userId);
@@ -451,13 +482,14 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       };
       const bytes = assertUserMemoryWithinLimit(nextMem);
       await deps.triageMemoryRepo.saveUserMemory(userId, nextMem, deps.clock.now());
-      await ctx.reply(
-        `Skill .md guardado (${bytes}/${USER_TRIAGE_MEMORY_MAX_BYTES} bytes totales).`,
-      );
+      await ctx.reply(triageCommandCopy.skillSaved(bytes, USER_TRIAGE_MEMORY_MAX_BYTES));
     } catch (err) {
       if (err instanceof MemoryLimitExceededError) {
         await ctx.reply(
-          `El archivo excede el límite de ${USER_TRIAGE_MEMORY_MAX_BYTES} bytes (${err.actualBytes} bytes).`,
+          triageCommandCopy.memoryLimitExceeded(
+            USER_TRIAGE_MEMORY_MAX_BYTES,
+            err.actualBytes,
+          ),
         );
         return;
       }
@@ -466,7 +498,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         outcome: "error",
         errorCode: err instanceof Error ? err.name : "UnknownError",
       });
-      await ctx.reply("No se pudo procesar el archivo .md. Inténtalo de nuevo.");
+      await ctx.reply(triageCommandCopy.skillProcessError);
     }
   });
 
@@ -484,18 +516,16 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       }
       const target = parseAnalyzeCallback(data);
       if (!target) {
-        await ctx.answerCallbackQuery({ text: "Referencia de PR inválida." });
+        await ctx.answerCallbackQuery({ text: triageCommandCopy.analyzeInvalid });
         return;
       }
       if (!deps.prTriageQueue) {
-        await ctx.answerCallbackQuery({ text: "El análisis de PRs no está configurado." });
+        await ctx.answerCallbackQuery({ text: triageCommandCopy.analyzeNotConfigured });
         return;
       }
 
-      // Immediately acknowledge in Telegram before enqueuing.
-      await ctx.answerCallbackQuery({ text: "Analizando PR..." });
+      await ctx.answerCallbackQuery({ text: triageCommandCopy.analyzeStarted });
 
-      // Resolve which of the user's teams owns this linked repo.
       const memberships = await deps.membershipRepo.findByUser(userId);
       let matchedTeamId: TeamId | null = null;
       for (const m of memberships) {
@@ -509,7 +539,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         await deps.chatPublisher.post(
           chatId,
           null,
-          `No encontré el repositorio ${target.repo} vinculado a ninguno de tus equipos.`,
+          triageCommandCopy.analyzeRepoNotFound(target.repo),
         );
         return;
       }
@@ -540,7 +570,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
           await deps.chatPublisher.post(
             chatId,
             null,
-            `No pude encolar el análisis de ${target.repo}#${target.prNumber}. Inténtalo de nuevo.`,
+            triageCommandCopy.analyzeEnqueueFailed(target.repo, target.prNumber),
           );
           return;
         }
@@ -560,7 +590,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         return;
       }
       if (!deps.prTriageVerdictRepo) {
-        await ctx.answerCallbackQuery({ text: "Acción no disponible." });
+        await ctx.answerCallbackQuery({ text: triageCommandCopy.actionUnavailable });
         return;
       }
 
@@ -570,7 +600,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         if (verdict && verdict.telegramUserId === userId) {
           await deps.prTriageVerdictRepo.markVoided(verdictId, deps.clock.now());
         }
-        await ctx.answerCallbackQuery({ text: "Cancelado." });
+        await ctx.answerCallbackQuery({ text: triageCommandCopy.verdictCancelled });
         if (messageId !== undefined) {
           await deps.chatPublisher.clearButtons(chatId, messageId).catch(() => {});
         }
@@ -586,15 +616,11 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
           deps.clock.now(),
         );
         if (!ok) {
-          await ctx.answerCallbackQuery({ text: "Este veredicto ya expiró o fue invalidado." });
+          await ctx.answerCallbackQuery({ text: triageCommandCopy.verdictExpired });
           return;
         }
-        await ctx.answerCallbackQuery({ text: "Envía tu comentario editado en este chat." });
-        await deps.chatPublisher.post(
-          chatId,
-          null,
-          "Responde en este chat privado con el comentario de review que deseas enviar.",
-        );
+        await ctx.answerCallbackQuery({ text: triageCommandCopy.editPromptCallback });
+        await deps.chatPublisher.post(chatId, null, triageCommandCopy.editPromptMessage);
         return;
       }
 
@@ -604,11 +630,11 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         : data.slice(TRIAGE_REQUEST_CHANGES_PREFIX.length);
 
       if (!deps.userGithubOAuthRepo || !deps.githubUserReviewClient) {
-        await ctx.answerCallbackQuery({ text: "GitHub OAuth no está configurado." });
+        await ctx.answerCallbackQuery({ text: triageCommandCopy.githubOAuthMissing });
         return;
       }
 
-      await ctx.answerCallbackQuery({ text: "Enviando review a GitHub..." });
+      await ctx.answerCallbackQuery({ text: triageCommandCopy.reviewSubmitting });
 
       try {
         const result = await submitPrReview(
@@ -631,16 +657,18 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
         await deps.chatPublisher.post(
           chatId,
           null,
-          `✅ ${actionLabel} en ${result.repo}#${result.prNumber} (SHA ${result.headSha.slice(0, 7)}) firmado por @${result.githubLogin}.`,
+          triageCommandCopy.reviewSubmitted(
+            actionLabel,
+            result.repo,
+            result.prNumber,
+            result.headSha.slice(0, 7),
+            result.githubLogin,
+          ),
         );
         deps.logger.log({ event: "pr-review-submit", outcome: "ok" });
       } catch (err) {
         if (err instanceof UserGithubNotConnectedError) {
-          await deps.chatPublisher.post(
-            chatId,
-            null,
-            "Para enviar reviews firmadas con tu cuenta de GitHub, primero conéctala con /github connect.",
-          );
+          await deps.chatPublisher.post(chatId, null, triageCommandCopy.reviewConnectGithubFirst);
           return;
         }
         if (err instanceof VerdictStaleError) {
@@ -649,17 +677,17 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
           }
           const reasonText =
             err.reason === "sha-mismatch"
-              ? "El PR recibió nuevos commits (cambió el head_sha). Vuelve a analizarlo antes de enviar una review."
+              ? triageCommandCopy.reviewStaleSha
               : err.reason === "voided"
-                ? "Este veredicto fue invalidado por nuevos commits en el PR."
+                ? triageCommandCopy.reviewStaleVoided
                 : err.reason === "submitted"
-                  ? "Este veredicto ya fue enviado anteriormente."
-                  : "Este veredicto expiró. Vuelve a analizar el PR.";
+                  ? triageCommandCopy.reviewStaleSubmitted
+                  : triageCommandCopy.reviewStaleExpired;
           await deps.chatPublisher.post(chatId, null, `⚠️ ${reasonText}`);
           return;
         }
         if (err instanceof VerdictNotFoundError || err instanceof UnauthorizedError) {
-          await deps.chatPublisher.post(chatId, null, "No encontré un veredicto válido para esta acción.");
+          await deps.chatPublisher.post(chatId, null, triageCommandCopy.reviewNotFound);
           return;
         }
         if (err instanceof GithubUnavailableError) {
@@ -669,11 +697,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
             errorCode: "GithubUnavailableError",
             reason: err.reason,
           });
-          await deps.chatPublisher.post(
-            chatId,
-            null,
-            "GitHub rechazó o no pudo procesar la review. Revisa tu conexión con /github status.",
-          );
+          await deps.chatPublisher.post(chatId, null, triageCommandCopy.reviewGithubFailed);
           return;
         }
         throw err;
@@ -685,6 +709,8 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
   });
 
   // --- DM text reply handler for editing a drafted `request_changes` comment ---
+  // Scoped to a 15-minute edit window (`PENDING_EDIT_WINDOW_MS`); `/cancel` exits
+  // without voiding the verdict.
   bot.on("message:text", async (ctx, next: NextFunction) => {
     if (!isPrivateChat(ctx)) {
       await next();
@@ -713,7 +739,7 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
 
     const sanitized = sanitizeReviewComment(text);
     if (!sanitized) {
-      await ctx.reply("El comentario quedó vacío tras limpiar atribución. Envía un comentario válido.");
+      await ctx.reply(triageCommandCopy.draftEmptyAfterSanitize);
       return;
     }
 
@@ -724,14 +750,21 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
       deps.clock.now(),
     );
     if (!updated) {
-      await ctx.reply("Este veredicto ya fue invalidado o expiró.");
+      await ctx.reply(triageCommandCopy.verdictExpired);
       return;
     }
 
     await deps.chatPublisher.post(
       chatId,
       null,
-      `Borrador actualizado para ${pending.repo}#${pending.prNumber} (SHA ${pending.headSha.slice(0, 7)}):\n\n${sanitized}`,
+      fitTelegramLimit(
+        triageCommandCopy.draftUpdated(
+          pending.repo,
+          pending.prNumber,
+          pending.headSha.slice(0, 7),
+          sanitized,
+        ),
+      ),
       {
         triageVerdict: {
           verdictId: pending.id,

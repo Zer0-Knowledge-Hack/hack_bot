@@ -896,10 +896,24 @@ export interface PrTriageVerdictRepo {
     now: number,
   ): Promise<number>;
   markVoided(id: string, now: number): Promise<void>;
+  claimSubmitting(
+    id: string,
+    telegramUserId: number,
+    now: number,
+  ): Promise<boolean>;
+  releaseSubmitting(
+    id: string,
+    telegramUserId: number,
+    now: number,
+  ): Promise<void>;
   markPendingEdit(
     id: string,
     telegramUserId: number,
     pending: boolean,
+    now: number,
+  ): Promise<boolean>;
+  clearPendingEditForUser(
+    telegramUserId: number,
     now: number,
   ): Promise<boolean>;
   updateDraftComment(

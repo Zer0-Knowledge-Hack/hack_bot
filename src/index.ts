@@ -55,20 +55,13 @@ app.get("/health", (c) => c.json({ status: "ok" }));
 
 // One-time HTTPS onboarding form for per-user Cloudflare Workers AI credentials.
 // Account ID and API token NEVER traverse Telegram servers and are NEVER logged.
+// The one-time token travels in the URL fragment (`#token`) so it never appears
+// in GET query strings or Cloudflare Workers observability logs.
 app.get("/ai/connect", async (c) => {
   try {
     const onboarding = buildUserAiOnboarding(c.env);
     if (!onboarding) return c.notFound();
-    const token = new URL(c.req.url).searchParams.get("token") ?? "";
-    const valid = await onboarding.validateToken(token);
-    if (!valid) {
-      return aiConnectResultPage(
-        400,
-        "Enlace inválido o expirado",
-        "Este enlace expiró o ya fue utilizado. Ejecuta /ai connect en el chat privado con el bot para generar uno nuevo.",
-      );
-    }
-    return aiConnectFormPage(token);
+    return aiConnectFormPage();
   } catch (err) {
     logger.log({
       event: "ai-connect-form",

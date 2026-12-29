@@ -1,6 +1,8 @@
 // Minimal HTTPS onboarding form and one-time token service for `/ai/connect`.
 // Cloudflare Account ID and Workers AI API Token are submitted directly over
 // HTTPS to this Worker and NEVER traverse Telegram servers or chat history.
+// The one-time token is delivered in the URL fragment (`#token`) so it never
+// appears in HTTP request URLs or Worker observability logs.
 
 import type {
   Clock,
@@ -14,7 +16,8 @@ const ACCOUNT_ID_PATTERN = /^[a-f0-9]{32}$/i;
 const SECURITY_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+  "Content-Security-Policy":
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };
@@ -54,7 +57,11 @@ export interface UserAiOnboarding {
     token: string;
     accountId: string;
     apiToken: string;
-  }): Promise<{ kind: "ok" } | { kind: "invalid-token" } | { kind: "invalid-input"; reason: string }>;
+  }): Promise<
+    | { kind: "ok" }
+    | { kind: "invalid-token" }
+    | { kind: "invalid-input"; reason: string }
+  >;
   disconnect(telegramUserId: number): Promise<void>;
 }
 
@@ -65,8 +72,10 @@ export function createUserAiOnboarding(deps: UserAiOnboardingDeps): UserAiOnboar
       const now = deps.clock.now();
       const expiresAt = now + CONNECT_TOKEN_TTL_MS;
       await deps.tokenRepo.create(telegramUserId, await sha256Hex(token), expiresAt, now);
+      // Put the one-time token in the URL fragment (`#...`) so browsers never
+      // send it in GET query strings or Cloudflare Workers observability logs.
       return {
-        url: `${deps.publicOrigin}/ai/connect?token=${encodeURIComponent(token)}`,
+        url: `${deps.publicOrigin}/ai/connect#${encodeURIComponent(token)}`,
         expiresAt,
       };
     },
@@ -111,8 +120,7 @@ export function createUserAiOnboarding(deps: UserAiOnboardingDeps): UserAiOnboar
   };
 }
 
-export function aiConnectFormPage(token: string): Response {
-  const safeToken = escapeHtmlAttr(token);
+export function aiConnectFormPage(): Response {
   const html = `<!doctype html>
 <html lang="es">
 <head>
@@ -125,19 +133,29 @@ export function aiConnectFormPage(token: string): Response {
   input { width: 100%; padding: 0.6rem; margin-top: 0.35rem; box-sizing: border-box; font-family: monospace; }
   button { margin-top: 1.25rem; padding: 0.7rem 1.25rem; font-size: 1rem; cursor: pointer; }
   .hint { color: #555; font-size: 0.9rem; }
+  .warn { background: #fff8e1; border: 1px solid #f0c36d; padding: 0.75rem; border-radius: 6px; font-size: 0.9rem; }
 </style>
 </head>
 <body>
   <h1>Conectar Cloudflare Workers AI</h1>
+  <p class="warn">Este enlace de un solo uso vincula estas credenciales únicamente con la cuenta de Telegram que ejecutó <strong>/ai connect</strong>. No abras enlaces compartidos por otras personas.</p>
   <p class="hint">Tus credenciales se cifran con AES-GCM y nunca pasan por Telegram. Usa un token con permisos de <strong>Workers AI (Read + Edit)</strong>.</p>
   <form method="POST" action="/ai/connect" autocomplete="off">
-    <input type="hidden" name="token" value="${safeToken}">
+    <input id="token" type="hidden" name="token" value="">
     <label for="account_id">Cloudflare Account ID (32 caracteres hex)</label>
     <input id="account_id" name="account_id" type="text" required minlength="32" maxlength="32" autocomplete="off" spellcheck="false">
     <label for="api_token">Workers AI API Token</label>
     <input id="api_token" name="api_token" type="password" required minlength="10" autocomplete="new-password">
     <button type="submit">Guardar credenciales</button>
   </form>
+  <script>
+    (function () {
+      var hash = window.location.hash ? window.location.hash.slice(1) : "";
+      if (hash) {
+        document.getElementById("token").value = decodeURIComponent(hash);
+      }
+    })();
+  </script>
 </body>
 </html>`;
   return new Response(html, { status: 200, headers: SECURITY_HEADERS });

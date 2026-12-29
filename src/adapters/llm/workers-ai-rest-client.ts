@@ -18,8 +18,10 @@ const GLM_MODEL_PREFIX = "@cf/zai-org/glm-";
 const MAX_TOKENS = 2000;
 const TEMPERATURE = 0;
 
-const QUOTA_PATTERN =
-  /quota|capacity|429|rate.?limit|daily free allocation|\b(?:3036|3040)\b/i;
+// Only true per-user daily quota / rate-limit errors map to
+// `UserAiQuotaExceededError`. Transient model capacity errors (3040) stay
+// `UserAiUnavailableError` so the caller can try the fallback model.
+const QUOTA_PATTERN = /quota|429|rate.?limit|daily free allocation|\b3036\b/i;
 
 export interface WorkersAiRestClientOptions {
   fetch: typeof fetch;

@@ -10,6 +10,7 @@ import type { RepoFullName } from "../../domain/github";
 import type { TeamId } from "../../domain/ids";
 import type { TriageMemoryRepo } from "../../domain/ports";
 import {
+  assertTeamBaselineWithinLimit,
   assertUserMemoryWithinLimit,
   normalizeExtraSensitivePaths,
 } from "../../domain/triage/memory";
@@ -118,6 +119,7 @@ export function createD1TriageMemoryRepo(db: D1Database): TriageMemoryRepo {
       criteria: string,
       now: number,
     ): Promise<void> {
+      assertTeamBaselineWithinLimit(criteria);
       await db
         .prepare(
           `INSERT INTO team_triage_baseline (team_id, criteria, updated_at)

@@ -47,6 +47,8 @@ function toEntity(row: VerdictRow): PrTriageVerdict {
   };
 }
 
+export const PENDING_EDIT_WINDOW_MS = 15 * 60_000;
+
 export function createD1PrTriageVerdictRepo(db: D1Database): PrTriageVerdictRepo {
   return {
     async create(v: PrTriageVerdict): Promise<void> {
@@ -90,6 +92,7 @@ export function createD1PrTriageVerdictRepo(db: D1Database): PrTriageVerdictRepo
       telegramUserId: number,
       now: number,
     ): Promise<PrTriageVerdict | null> {
+      const editCutoff = now - PENDING_EDIT_WINDOW_MS;
       const row = await db
         .prepare(
           `SELECT * FROM pr_triage_verdicts
@@ -97,10 +100,11 @@ export function createD1PrTriageVerdictRepo(db: D1Database): PrTriageVerdictRepo
              AND pending_edit = 1
              AND status = 'active'
              AND expires_at > ?
+             AND updated_at > ?
            ORDER BY updated_at DESC
            LIMIT 1`,
         )
-        .bind(telegramUserId, now)
+        .bind(telegramUserId, now, editCutoff)
         .first<VerdictRow>();
       return row ? toEntity(row) : null;
     },
@@ -115,7 +119,7 @@ export function createD1PrTriageVerdictRepo(db: D1Database): PrTriageVerdictRepo
         .prepare(
           `UPDATE pr_triage_verdicts
            SET status = 'voided', pending_edit = 0, updated_at = ?
-           WHERE team_id = ? AND repo = ? AND pr_number = ? AND status = 'active'`,
+           WHERE team_id = ? AND repo = ? AND pr_number = ? AND status IN ('active', 'submitting')`,
         )
         .bind(now, teamId, repo.toLowerCase(), prNumber)
         .run();
@@ -127,9 +131,40 @@ export function createD1PrTriageVerdictRepo(db: D1Database): PrTriageVerdictRepo
         .prepare(
           `UPDATE pr_triage_verdicts
            SET status = 'voided', pending_edit = 0, updated_at = ?
-           WHERE id = ? AND status = 'active'`,
+           WHERE id = ? AND status IN ('active', 'submitting')`,
         )
         .bind(now, id)
+        .run();
+    },
+
+    async claimSubmitting(
+      id: string,
+      telegramUserId: number,
+      now: number,
+    ): Promise<boolean> {
+      const res = await db
+        .prepare(
+          `UPDATE pr_triage_verdicts
+           SET status = 'submitting', pending_edit = 0, updated_at = ?
+           WHERE id = ? AND telegram_user_id = ? AND status = 'active' AND expires_at > ?`,
+        )
+        .bind(now, id, telegramUserId, now)
+        .run();
+      return res.meta.changes === 1;
+    },
+
+    async releaseSubmitting(
+      id: string,
+      telegramUserId: number,
+      now: number,
+    ): Promise<void> {
+      await db
+        .prepare(
+          `UPDATE pr_triage_verdicts
+           SET status = 'active', updated_at = ?
+           WHERE id = ? AND telegram_user_id = ? AND status = 'submitting'`,
+        )
+        .bind(now, id, telegramUserId)
         .run();
     },
 
@@ -139,8 +174,6 @@ export function createD1PrTriageVerdictRepo(db: D1Database): PrTriageVerdictRepo
       pending: boolean,
       now: number,
     ): Promise<boolean> {
-      // Clear any older pending_edit for the same user first so at most one draft
-      // is awaiting DM text at a time.
       if (pending) {
         await db
           .prepare(
@@ -160,6 +193,21 @@ export function createD1PrTriageVerdictRepo(db: D1Database): PrTriageVerdictRepo
         .bind(pending ? 1 : 0, now, id, telegramUserId, now)
         .run();
       return res.meta.changes === 1;
+    },
+
+    async clearPendingEditForUser(
+      telegramUserId: number,
+      now: number,
+    ): Promise<boolean> {
+      const res = await db
+        .prepare(
+          `UPDATE pr_triage_verdicts
+           SET pending_edit = 0, updated_at = ?
+           WHERE telegram_user_id = ? AND pending_edit = 1 AND status = 'active'`,
+        )
+        .bind(now, telegramUserId)
+        .run();
+      return (res.meta.changes ?? 0) > 0;
     },
 
     async updateDraftComment(
@@ -188,7 +236,7 @@ export function createD1PrTriageVerdictRepo(db: D1Database): PrTriageVerdictRepo
         .prepare(
           `UPDATE pr_triage_verdicts
            SET status = 'submitted', pending_edit = 0, updated_at = ?
-           WHERE id = ? AND telegram_user_id = ? AND status = 'active'`,
+           WHERE id = ? AND telegram_user_id = ? AND status IN ('submitting', 'active')`,
         )
         .bind(now, id, telegramUserId)
         .run();

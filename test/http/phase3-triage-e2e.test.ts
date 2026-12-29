@@ -50,17 +50,22 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
 }
 
 describe("Phase 3 HTTP /ai/connect onboarding (one-time token expiry & replay protection)", () => {
-  it("renders form on valid GET, saves encrypted credentials on POST, and blocks replay", async () => {
+  it("delivers token in URL fragment (never query string), saves encrypted credentials on POST, and blocks replay", async () => {
     const testEnv = makeEnv();
     const onboarding = buildUserAiOnboarding(testEnv)!;
     const { url } = await onboarding.createConnectLink(81001);
-    const token = new URL(url).searchParams.get("token")!;
+    const parsedUrl = new URL(url);
+    expect(parsedUrl.search).toBe("");
+    const token = decodeURIComponent(parsedUrl.hash.slice(1));
+    expect(token.length).toBeGreaterThan(20);
 
-    // GET validates token without consuming it
-    const getRes = await app.fetch(new Request(`https://bot.example.com/ai/connect?token=${encodeURIComponent(token)}`), testEnv);
+    // GET renders form without query-string token
+    const getRes = await app.fetch(new Request("https://bot.example.com/ai/connect"), testEnv);
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get("Cache-Control")).toBe("no-store");
-    expect(await getRes.text()).toContain('name="account_id"');
+    const html = await getRes.text();
+    expect(html).toContain('name="account_id"');
+    expect(html).toContain("window.location.hash");
 
     // POST consumes token and stores AES-GCM encrypted credentials
     const form = new URLSearchParams({
@@ -95,13 +100,6 @@ describe("Phase 3 HTTP /ai/connect onboarding (one-time token expiry & replay pr
       testEnv,
     );
     expect(replayRes.status).toBe(400);
-
-    // Subsequent GET with used token must fail with 400
-    const replayGet = await app.fetch(
-      new Request(`https://bot.example.com/ai/connect?token=${encodeURIComponent(token)}`),
-      testEnv,
-    );
-    expect(replayGet.status).toBe(400);
   });
 });
 

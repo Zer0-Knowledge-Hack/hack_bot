@@ -29,8 +29,11 @@
   "ai": { "binding": "AI" },
   "browser": { "binding": "BROWSER" },
   // The same Worker produces (`/hackathon <url>`) and consumes (`queue()`)
-  // the `hackathon-analysis` queue. The queue MUST exist before a deploy:
-  // create it once with `npx wrangler queues create hackathon-analysis`
+  // the `hackathon-analysis` queue, and produces/consumes the dedicated
+  // `pr-triage` queue for on-demand PR triage. Both queues MUST exist before
+  // a deploy: create them once with:
+  //   `npx wrangler queues create hackathon-analysis`
+  //   `npx wrangler queues create pr-triage`
   // (tasks.md 11.1). Serial single-message batches keep the shared AI and
   // browser quotas predictable; there is deliberately no dead-letter queue
   // (the D1 job row records terminal failures). max_retries is 5 so a

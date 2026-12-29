@@ -45,9 +45,12 @@ function truncate(text: string, maxChars: number): string {
   return `${trimmed.slice(0, maxChars)}\n... [truncated]`;
 }
 
-export function buildPrTriageMessages(
-  input: TriagePromptInput,
-): Array<{ role: "system" | "user"; content: string }> {
+export interface BuiltTriagePrompt {
+  messages: Array<{ role: "system" | "user"; content: string }>;
+  truncated: boolean;
+}
+
+export function buildPrTriageMessages(input: TriagePromptInput): BuiltTriagePrompt {
   const systemParts = [
     "You are assisting a software engineer with triaging a GitHub Pull Request.",
     "Return ONLY a single valid JSON object with no markdown prose outside it, using this exact schema:",
@@ -81,11 +84,16 @@ export function buildPrTriageMessages(
 
   const fileBlocks: string[] = [];
   let usedChars = 0;
+  let truncated = false;
   for (const file of input.changedFiles) {
     const header = `File: ${file.filename} (${file.status}, +${file.additions}/-${file.deletions})`;
+    if (!file.patch && (file.additions > 0 || file.deletions > 0)) {
+      truncated = true;
+    }
     const patch = file.patch ? `\n${file.patch}` : "";
     const block = `${header}${patch}`;
     if (usedChars + block.length > MAX_DIFF_CHARS) {
+      truncated = true;
       const remaining = Math.max(0, MAX_DIFF_CHARS - usedChars);
       if (remaining > header.length + 20) {
         fileBlocks.push(`${block.slice(0, remaining)}\n... [diff truncated]`);
@@ -109,10 +117,13 @@ export function buildPrTriageMessages(
     `\nChanged Files (${input.changedFiles.length}):\n${fileBlocks.join("\n\n")}`,
   ].join("\n");
 
-  return [
-    { role: "system", content: systemParts.join("\n") },
-    { role: "user", content: userContent },
-  ];
+  return {
+    messages: [
+      { role: "system", content: systemParts.join("\n") },
+      { role: "user", content: userContent },
+    ],
+    truncated,
+  };
 }
 
 const CODE_FENCE_RE = /^\s*```[A-Za-z]*\s*\n([\s\S]*?)\n?\s*```\s*$/;

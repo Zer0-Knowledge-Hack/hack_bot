@@ -204,3 +204,40 @@ export const feedbackCopy = {
 };
 
 export const taskCreatedReply = (name: string, url: string): string => `Creé la tarea «${name}»: ${url}`;
+
+export const triageCopy = {
+  reasonDraft: "- El PR está en borrador.",
+  reasonCiFailing: "- Los checks de CI están fallando.",
+  reasonCiUnavailable: "- No se pudo verificar el estado de CI desde GitHub.",
+  reasonFilesTruncated: "- La lista de archivos modificados superó el límite verificable.",
+  reasonLinesExceeded: (totalLines: number | string, maxLines: number | string) =>
+    `- Supera el límite de ${maxLines} líneas modificadas (${totalLines} líneas).`,
+  reasonSensitivePath: (pattern: string, path: string) =>
+    `- Toca ruta sensible (${pattern}): ${path}`,
+  reviewLocallyHeader: (repo: string, prNumber: number | string) =>
+    `🔍 Revisar localmente: ${repo}#${prNumber}`,
+  preFilterIntro: "Pre-filtro determinista activado (sin llamada a IA):",
+  verdictApproveHeader: (repo: string, prNumber: number | string) =>
+    `✅ Sugerencia: Aprobar ${repo}#${prNumber}`,
+  verdictRequestChangesHeader: (repo: string, prNumber: number | string) =>
+    `✏️ Sugerencia: Solicitar cambios en ${repo}#${prNumber}`,
+  verdictReviewLocallyHeader: (repo: string, prNumber: number | string) =>
+    `🔍 Sugerencia: Revisar localmente ${repo}#${prNumber}`,
+  shaLine: (shortSha: string) => `SHA: ${shortSha}`,
+  summaryLabel: "Resumen:",
+  draftedCommentLabel: "Borrador de comentario:",
+  diffTruncatedWarning:
+    "⚠️ Aviso: parte del diff fue truncada u omitida por tamaño; revisa los detalles completos en GitHub antes de decidir.",
+  githubReadFailed: (repo: string, prNumber: number | string) =>
+    `No pude leer el PR ${repo}#${prNumber} desde GitHub. Inténtalo de nuevo más tarde.`,
+  prNotOpen: (repo: string, prNumber: number | string, url: string) =>
+    `El PR ${repo}#${prNumber} ya no está abierto.\n${url}`,
+  aiNotConnected: (repo: string, prNumber: number | string) =>
+    `Para revisar ${repo}#${prNumber} con IA necesitas conectar tu propia cuenta de Cloudflare Workers AI.\nUsa /ai connect en este chat privado para vincular tus credenciales.`,
+  aiQuotaExhausted: (repo: string, prNumber: number | string, url: string) =>
+    `Tu cuota de Cloudflare Workers AI se agotó para ${repo}#${prNumber}. Revísalo directamente:\n${url}`,
+  aiAuthFailed:
+    "Tus credenciales de Cloudflare Workers AI fueron rechazadas. Vuelve a vincularlas con /ai connect o desconéctalas con /ai disconnect.",
+  invalidOutput: (repo: string, prNumber: number | string, url: string) =>
+    `No pude generar un veredicto válido para ${repo}#${prNumber}. Revísalo directamente:\n${url}`,
+};

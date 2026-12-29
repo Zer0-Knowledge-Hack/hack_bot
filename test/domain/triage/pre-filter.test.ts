@@ -73,6 +73,10 @@ describe("evaluatePrPreFilter", () => {
     ["src/auth/login.ts", "auth/security/crypto"],
     ["src/security/policy.ts", "auth/security/crypto"],
     ["src/oauth/token.ts", "auth/security/crypto"],
+    ["src/services/auth-service.ts", "auth/security/crypto"],
+    ["src/adapters/github/user-oauth.ts", "auth/security/crypto"],
+    ["src/adapters/d1/user-github-oauth-repo.ts", "auth/security/crypto"],
+    ["src/adapters/crypto/key-ring.ts", "auth/security/crypto"],
   ])("routes default sensitive path %s to review_locally (%s)", (path, expectedPattern) => {
     const decision = evaluatePrPreFilter({
       isDraft: false,
@@ -106,9 +110,37 @@ describe("evaluatePrPreFilter", () => {
     });
   });
 
-  it("matches glob patterns accurately", () => {
+  it("matches glob patterns accurately including basename patterns without slashes", () => {
     expect(matchesPathPattern("contracts/a/b/Token.sol", "contracts/**")).toBe(true);
     expect(matchesPathPattern("src/contracts/Token.sol", "contracts/**")).toBe(false);
     expect(matchesPathPattern("infra/prod/main.tf", "infra/**/*.tf")).toBe(true);
+    expect(matchesPathPattern("src/tokens/Vault.sol", "*.sol")).toBe(true);
+  });
+
+  it("routes CI error or truncated file list to review_locally", () => {
+    expect(
+      evaluatePrPreFilter({
+        isDraft: false,
+        ciState: "error",
+        totalChangedLines: 10,
+        changedPaths: ["src/app.ts"],
+      }),
+    ).toEqual({
+      route: "review_locally",
+      reasons: [{ kind: "ci_unavailable" }],
+    });
+
+    expect(
+      evaluatePrPreFilter({
+        isDraft: false,
+        ciState: "passing",
+        totalChangedLines: 10,
+        changedPaths: ["src/app.ts"],
+        filesTruncated: true,
+      }),
+    ).toEqual({
+      route: "review_locally",
+      reasons: [{ kind: "files_truncated" }],
+    });
   });
 });

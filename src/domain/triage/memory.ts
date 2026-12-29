@@ -39,6 +39,18 @@ export function assertUserMemoryWithinLimit(memory: UserTriageMemoryContent): nu
   return bytes;
 }
 
+export function assertTeamBaselineWithinLimit(criteria: string): number {
+  const bytes = utf8ByteLength(criteria);
+  if (bytes > TEAM_BASELINE_MAX_BYTES) {
+    throw new MemoryLimitExceededError(
+      `Team baseline exceeds ${TEAM_BASELINE_MAX_BYTES} bytes`,
+      bytes,
+      TEAM_BASELINE_MAX_BYTES,
+    );
+  }
+  return bytes;
+}
+
 export function normalizeExtraSensitivePaths(paths: readonly string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];

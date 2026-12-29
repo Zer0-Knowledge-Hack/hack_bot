@@ -76,7 +76,7 @@ CREATE TABLE pr_triage_verdicts (
   pr_number INTEGER NOT NULL,
   head_sha TEXT NOT NULL,
   telegram_user_id INTEGER NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('active', 'voided', 'submitted', 'expired')),
+  status TEXT NOT NULL CHECK (status IN ('active', 'submitting', 'voided', 'submitted', 'expired')),
   verdict TEXT NOT NULL CHECK (verdict IN ('approve', 'request_changes', 'review_locally')),
   summary TEXT NOT NULL DEFAULT '',
   drafted_comment TEXT NOT NULL DEFAULT '',

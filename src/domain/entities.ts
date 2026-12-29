@@ -230,7 +230,7 @@ export interface PrTriageJobMessage {
   chatId: number;
 }
 
-export type PrTriageVerdictStatus = "active" | "voided" | "submitted" | "expired";
+export type PrTriageVerdictStatus = "active" | "submitting" | "voided" | "submitted" | "expired";
 export type PrTriageVerdictKind = "approve" | "request_changes" | "review_locally";
 
 export interface PrTriageVerdict {
@@ -274,6 +274,7 @@ export interface RepoTriageRules {
 
 export interface PrTriageFileChange {
   filename: string;
+  previousFilename?: string;
   status: string;
   additions: number;
   deletions: number;
@@ -289,8 +290,9 @@ export interface PrTriageMetadata {
   headSha: string;
   isDraft: boolean;
   state: "open" | "closed";
-  ciState: "passing" | "failing" | "pending" | "unknown";
+  ciState: "passing" | "failing" | "pending" | "unknown" | "error";
   totalChangedLines: number;
+  filesTruncated?: boolean;
   files: PrTriageFileChange[];
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  UnauthorizedError,
   UserGithubNotConnectedError,
   VerdictStaleError,
 } from "../../../src/domain/errors";
@@ -36,6 +37,8 @@ function activeVerdict(overrides: Partial<PrTriageVerdict> = {}): PrTriageVerdic
 function makeDeps(verdict: PrTriageVerdict | null, overrides: Partial<SubmitPrReviewDeps> = {}) {
   const submitReview = vi.fn(async () => {});
   const markVoided = vi.fn(async () => {});
+  const claimSubmitting = vi.fn(async () => true);
+  const releaseSubmitting = vi.fn(async () => {});
   const markSubmitted = vi.fn(async () => true);
 
   const deps: SubmitPrReviewDeps = {
@@ -45,7 +48,10 @@ function makeDeps(verdict: PrTriageVerdict | null, overrides: Partial<SubmitPrRe
       findPendingEditForUser: vi.fn(async () => null),
       voidActiveForPr: vi.fn(async () => 0),
       markVoided,
+      claimSubmitting,
+      releaseSubmitting,
       markPendingEdit: vi.fn(async () => true),
+      clearPendingEditForUser: vi.fn(async () => true),
       updateDraftComment: vi.fn(async () => true),
       markSubmitted,
       setDmMessageId: vi.fn(async () => {}),
@@ -73,7 +79,7 @@ function makeDeps(verdict: PrTriageVerdict | null, overrides: Partial<SubmitPrRe
     ...overrides,
   };
 
-  return { deps, submitReview, markVoided, markSubmitted };
+  return { deps, submitReview, markVoided, claimSubmitting, releaseSubmitting, markSubmitted };
 }
 
 describe("submitPrReview", () => {
@@ -148,5 +154,41 @@ describe("submitPrReview", () => {
     await expect(
       submitPrReview({ verdictId: "v-1", telegramUserId: 7001, event: "APPROVE" }, deps),
     ).rejects.toThrow(UserGithubNotConnectedError);
+  });
+
+  it("refuses forged callback event that does not match verdict.verdict", async () => {
+    const { deps, submitReview } = makeDeps(activeVerdict({ verdict: "review_locally" }));
+    await expect(
+      submitPrReview({ verdictId: "v-1", telegramUserId: 7001, event: "APPROVE" }, deps),
+    ).rejects.toThrow(UnauthorizedError);
+    expect(submitReview).not.toHaveBeenCalled();
+
+    const rc = makeDeps(activeVerdict({ verdict: "request_changes" }));
+    await expect(
+      submitPrReview({ verdictId: "v-1", telegramUserId: 7001, event: "APPROVE" }, rc.deps),
+    ).rejects.toThrow(UnauthorizedError);
+  });
+
+  it("prevents duplicate submission via atomic claimSubmitting and releases on GitHub failure", async () => {
+    const { deps, submitReview, claimSubmitting } = makeDeps(activeVerdict());
+    claimSubmitting.mockResolvedValueOnce(false);
+
+    await expect(
+      submitPrReview({ verdictId: "v-1", telegramUserId: 7001, event: "APPROVE" }, deps),
+    ).rejects.toMatchObject({ name: VerdictStaleError.name, reason: "submitted" });
+    expect(submitReview).not.toHaveBeenCalled();
+
+    const failing = makeDeps(activeVerdict(), {
+      githubUserReviewClient: {
+        getPullRequestHeadSha: vi.fn(async () => "sha-original-111"),
+        submitReview: vi.fn(async () => {
+          throw new Error("transient failure");
+        }),
+      },
+    });
+    await expect(
+      submitPrReview({ verdictId: "v-1", telegramUserId: 7001, event: "APPROVE" }, failing.deps),
+    ).rejects.toThrow("transient failure");
+    expect(failing.releaseSubmitting).toHaveBeenCalledWith("v-1", 7001, 20_000);
   });
 });

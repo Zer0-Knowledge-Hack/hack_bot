@@ -83,6 +83,19 @@ describe("createWorkersAiRestClient", () => {
     ).rejects.toThrow(UserAiQuotaExceededError);
   });
 
+  it("throws UserAiUnavailableError (not quota) on transient 3040 capacity error so fallback model can run", async () => {
+    const fetch3040 = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ success: false, errors: [{ code: 3040, message: "Capacity temporarily exceeded" }] }),
+        { status: 503 },
+      ),
+    );
+    const client = createWorkersAiRestClient({ fetch: fetch3040 as unknown as typeof fetch });
+    await expect(
+      client.runChat(creds, "@cf/zai-org/glm-4.7-flash", [{ role: "user", content: "x" }], AbortSignal.timeout(5_000)),
+    ).rejects.toMatchObject({ name: UserAiUnavailableError.name, reason: "http-error" });
+  });
+
   it("throws UserAiUnavailableError(auth-failed) on 401/403", async () => {
     const fetch401 = vi.fn(async () => new Response("unauthorized", { status: 401 }));
     const client = createWorkersAiRestClient({ fetch: fetch401 as unknown as typeof fetch });

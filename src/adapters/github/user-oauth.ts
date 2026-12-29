@@ -135,10 +135,12 @@ export function createGithubUserAccounts(
         await sha256Hex(state),
         options.clock.now() + OAUTH_TTL_MS,
       );
+      // Uses GitHub App user-to-server OAuth without broad `scope=repo`:
+      // GitHub automatically scopes the resulting user token to the GitHub
+      // App's fine-grained permissions (e.g. `pull_requests: write`).
       const url = new URL(`${oauthBase}/authorize`);
       url.searchParams.set("client_id", options.clientId);
       url.searchParams.set("redirect_uri", options.redirectUri);
-      url.searchParams.set("scope", "repo");
       url.searchParams.set("state", state);
       return { url: url.toString() };
     },
@@ -190,6 +192,25 @@ export function createGithubUserAccounts(
     },
 
     async disconnect(telegramUserId: number): Promise<void> {
+      const existing = await options.repo.getConnection(telegramUserId);
+      if (existing) {
+        // Best-effort token revocation at GitHub before deleting locally.
+        const basic = btoa(`${options.clientId}:${options.clientSecret}`);
+        await options
+          .fetch(`${apiBase}/applications/${encodeURIComponent(options.clientId)}/token`, {
+            method: "DELETE",
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            headers: {
+              Authorization: `Basic ${basic}`,
+              Accept: "application/vnd.github+json",
+              "Content-Type": "application/json",
+              "X-GitHub-Api-Version": API_VERSION,
+              "User-Agent": USER_AGENT,
+            },
+            body: JSON.stringify({ access_token: existing.accessToken }),
+          })
+          .catch(() => {});
+      }
       await options.repo.removeState(telegramUserId);
       await options.repo.deleteConnection(telegramUserId);
     },

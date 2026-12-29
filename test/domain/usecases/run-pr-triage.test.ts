@@ -100,7 +100,10 @@ function makeDeps(overrides: Partial<RunPrTriageDeps> = {}) {
       findPendingEditForUser: vi.fn(async () => null),
       voidActiveForPr: vi.fn(async () => 0),
       markVoided: vi.fn(async () => {}),
+      claimSubmitting: vi.fn(async () => true),
+      releaseSubmitting: vi.fn(async () => {}),
       markPendingEdit: vi.fn(async () => true),
+      clearPendingEditForUser: vi.fn(async () => true),
       updateDraftComment: vi.fn(async () => true),
       markSubmitted: vi.fn(async () => true),
       setDmMessageId: vi.fn(async () => {}),
@@ -203,5 +206,55 @@ describe("runPrTriage", () => {
     expect(createdVerdicts[0]!.summary).toBe("Missing null check.");
     expect(createdVerdicts[0]!.draftedComment).toBe("Please add a null check on cursor.");
     expect(createdVerdicts[0]!.draftedComment).not.toContain("Co-Authored-By");
+  });
+
+  it("routes renames out of sensitive paths (`previousFilename`) to review_locally without LLM call", async () => {
+    const { deps, createdVerdicts, runChat } = makeDeps({
+      githubPrReader: {
+        getPullRequest: vi.fn(async () =>
+          basePr({
+            files: [
+              {
+                filename: "src/public/helper.ts",
+                previousFilename: "contracts/Vault.sol",
+                status: "renamed",
+                additions: 2,
+                deletions: 2,
+              },
+            ],
+          }),
+        ),
+      },
+    });
+
+    const outcome = await runPrTriage(baseJob(), 1, deps);
+    expect(outcome).toEqual({ kind: "ack" });
+    expect(runChat).not.toHaveBeenCalled();
+    expect(createdVerdicts[0]?.verdict).toBe("review_locally");
+  });
+
+  it("surfaces an explicit truncation warning in DM when diff patch is missing/truncated", async () => {
+    const { deps } = makeDeps({
+      githubPrReader: {
+        getPullRequest: vi.fn(async () =>
+          basePr({
+            files: [
+              {
+                filename: "src/users/list.ts",
+                status: "modified",
+                additions: 20,
+                deletions: 10,
+              },
+            ],
+          }),
+        ),
+      },
+    });
+
+    const outcome = await runPrTriage(baseJob(), 1, deps);
+    expect(outcome).toEqual({ kind: "ack" });
+    expect((deps.chatPublisher as ReturnType<typeof fakeChatPublisher>).posted[0]!.text).toContain(
+      "parte del diff fue truncada u omitida",
+    );
   });
 });
