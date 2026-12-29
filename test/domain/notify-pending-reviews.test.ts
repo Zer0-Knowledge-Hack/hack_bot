@@ -243,6 +243,24 @@ describe("notifyPendingReviews", () => {
     expect(deps.chatPublisher.posted).toHaveLength(0);
   });
 
+  it("ignores team review_request_removed (reviewerIsTeam: true) without resolving an individual reviewer", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent({ reviewer: "alice" }), deps);
+
+    const result = await notifyPendingReviews(
+      teamId,
+      makePrEvent({
+        action: "review_request_removed",
+        reviewer: "alice",
+        reviewerIsTeam: true,
+      }),
+      deps,
+    );
+
+    expect(result).toEqual({ kind: "ignored" });
+    expect(deps.reviewNotificationRepo.rows[0]?.state).toBe("pending");
+  });
+
   it("marks reviewer resolved when pull_request_review:submitted arrives", async () => {
     const deps = makeDeps();
     await notifyPendingReviews(teamId, makePrEvent({ reviewer: "alice" }), deps);

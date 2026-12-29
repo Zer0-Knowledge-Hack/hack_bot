@@ -185,6 +185,33 @@ describe("routeGithubEvent", () => {
     expect(deps.alertSender.sent[0]?.text).toContain("PR reabierto");
   });
 
+  it("still delivers a topic alert for team review requests (reviewerIsTeam: true)", async () => {
+    const deps = makeDeps();
+    deps.githubOrgClaimRepo.rows.push({ teamId, orgLogin: "octocat" });
+    deps.repoTopicLinkRepo.rows.push({
+      teamId,
+      repoFullName: repo,
+      orgLogin: "octocat",
+      threadId: 55,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    deps.teamRepo.rows.push({ id: teamId, chatId: 999, dataTopicThreadId: null, createdAt: 0 });
+
+    const result = await routeGithubEvent(
+      makeEvent({
+        action: "review_requested",
+        reviewer: "core-team",
+        reviewerIsTeam: true,
+      }),
+      deps,
+    );
+
+    expect(result).toEqual({ kind: "delivered", teamId });
+    expect(deps.alertSender.sent).toHaveLength(1);
+    expect(deps.alertSender.sent[0]?.text).toContain("Revisor: core-team");
+  });
+
   it("returns silent for pull_request_review:submitted without posting to the forum topic", async () => {
     const deps = makeDeps();
     deps.githubOrgClaimRepo.rows.push({ teamId, orgLogin: "octocat" });

@@ -91,7 +91,7 @@ export interface CommandDeps extends HackathonCommandDeps {
   chatAdminChecker: ChatAdminChecker;
   githubOrgClaimRepo: GithubOrgClaimRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
-  reviewNotificationRepo?: ReviewNotificationRepo;
+  reviewNotificationRepo: ReviewNotificationRepo;
   clock: Clock;
   idGen: IdGen;
   logger: Logger;

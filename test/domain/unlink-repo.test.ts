@@ -19,6 +19,8 @@ function makeDeps() {
   return {
     membershipRepo: fakeMembershipRepo(memberRepo),
     repoTopicLinkRepo: fakeRepoTopicLinkRepo(),
+    reviewNotificationRepo: fakeReviewNotificationRepo(),
+    clock: fakeClock(5000),
   };
 }
 
@@ -107,18 +109,16 @@ describe("unlinkRepo", () => {
   });
 
   it("closes pending review notifications for the unlinked repo", async () => {
-    const baseDeps = makeDeps();
-    const reviewNotificationRepo = fakeReviewNotificationRepo();
-    const clock = fakeClock(5000);
+    const deps = makeDeps();
     const adminId = asMembershipId("m-admin");
-    baseDeps.membershipRepo.rows.push({
+    deps.membershipRepo.rows.push({
       id: adminId,
       teamId,
       memberId: asMemberId("u-admin"),
       role: "admin",
       joinedAt: 0,
     });
-    baseDeps.repoTopicLinkRepo.rows.push({
+    deps.repoTopicLinkRepo.rows.push({
       teamId,
       repoFullName: repo,
       orgLogin: "octocat",
@@ -126,7 +126,7 @@ describe("unlinkRepo", () => {
       createdAt: 0,
       updatedAt: 0,
     });
-    await reviewNotificationRepo.upsertPending(teamId, {
+    await deps.reviewNotificationRepo.upsertPending(teamId, {
       repo,
       prNumber: 7,
       headSha: "sha-7",
@@ -141,11 +141,11 @@ describe("unlinkRepo", () => {
 
     const removed = await unlinkRepo(
       { teamId, actorMembershipId: adminId, repo },
-      { ...baseDeps, reviewNotificationRepo, clock },
+      deps,
     );
 
     expect(removed).toBe(true);
-    expect(reviewNotificationRepo.rows[0]?.state).toBe("closed");
-    expect(reviewNotificationRepo.rows[0]?.updatedAt).toBe(5000);
+    expect(deps.reviewNotificationRepo.rows[0]?.state).toBe("closed");
+    expect(deps.reviewNotificationRepo.rows[0]?.updatedAt).toBe(5000);
   });
 });

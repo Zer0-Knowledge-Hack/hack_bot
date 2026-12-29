@@ -17,8 +17,8 @@ export interface UnlinkRepoInput {
 export interface UnlinkRepoDeps {
   membershipRepo: MembershipRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
-  reviewNotificationRepo?: ReviewNotificationRepo;
-  clock?: Clock;
+  reviewNotificationRepo: ReviewNotificationRepo;
+  clock: Clock;
 }
 
 // Returns false (not an error) when there was nothing to remove — unlinking
@@ -39,11 +39,11 @@ export async function unlinkRepo(
   }
 
   const removed = await deps.repoTopicLinkRepo.remove(input.teamId, input.repo);
-  if (removed && deps.reviewNotificationRepo) {
+  if (removed) {
     await deps.reviewNotificationRepo.markRepoClosed(
       input.teamId,
       input.repo,
-      deps.clock?.now() ?? Date.now(),
+      deps.clock.now(),
     );
   }
   return removed;
