@@ -138,6 +138,72 @@ describe("mapGithubEvent — allowlisted fields only", () => {
 
     expect(event?.action).toBe("closed");
   });
+
+  it("extracts allowlisted headSha and draft fields from pull_request payloads", () => {
+    const event = mapGithubEvent(
+      "pull_request",
+      pullRequestPayload({
+        action: "review_requested",
+        requested_reviewer: { login: "hubot" },
+        pull_request: {
+          title: "Draft PR",
+          html_url: "https://github.com/octocat/hello-world/pull/42",
+          merged: false,
+          draft: true,
+          head: { sha: "abc123def456", ref: "should-not-leak" },
+        },
+      }),
+    );
+
+    expect(event).toMatchObject({
+      action: "review_requested",
+      reviewer: "hubot",
+      headSha: "abc123def456",
+      draft: true,
+    });
+    expect(JSON.stringify(event)).not.toContain("should-not-leak");
+  });
+
+  it.each([
+    "synchronize",
+    "reopened",
+    "converted_to_draft",
+    "ready_for_review",
+  ] as const)("maps pull_request action '%s'", (action) => {
+    const event = mapGithubEvent(
+      "pull_request",
+      pullRequestPayload({
+        action,
+        pull_request: {
+          title: "Lifecycle PR",
+          html_url: "https://github.com/octocat/hello-world/pull/42",
+          merged: false,
+          draft: action === "converted_to_draft",
+          head: { sha: "deadbeef01" },
+        },
+      }),
+    );
+
+    expect(event).toMatchObject({
+      kind: "pull_request",
+      action,
+      headSha: "deadbeef01",
+      draft: action === "converted_to_draft",
+    });
+  });
+
+  it("maps review_request_removed with the removed reviewer login", () => {
+    const event = mapGithubEvent(
+      "pull_request",
+      pullRequestPayload({
+        action: "review_request_removed",
+        requested_reviewer: { login: "hubot" },
+      }),
+    );
+
+    expect(event?.action).toBe("review_request_removed");
+    expect(event?.reviewer).toBe("hubot");
+  });
 });
 
 describe("mapGithubEvent — unsupported event/action returns null", () => {

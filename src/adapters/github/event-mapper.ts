@@ -12,7 +12,16 @@ import type {
 // supported event/action set (spec: github-webhook "Unsupported Event or
 // Action Ignored"). The domain never sees this payload shape.
 
-const SUPPORTED_PR_ACTIONS = new Set(["opened", "closed", "review_requested"]);
+const SUPPORTED_PR_ACTIONS = new Set([
+  "opened",
+  "closed",
+  "review_requested",
+  "synchronize",
+  "reopened",
+  "converted_to_draft",
+  "ready_for_review",
+  "review_request_removed",
+]);
 const SUPPORTED_ISSUE_ACTIONS = new Set(["opened", "closed"]);
 
 interface RawPayload {
@@ -20,7 +29,13 @@ interface RawPayload {
   number?: unknown;
   sender?: { login?: unknown };
   repository?: { full_name?: unknown };
-  pull_request?: { title?: unknown; html_url?: unknown; merged?: unknown };
+  pull_request?: {
+    title?: unknown;
+    html_url?: unknown;
+    merged?: unknown;
+    draft?: unknown;
+    head?: { sha?: unknown };
+  };
   issue?: { number?: unknown; title?: unknown; html_url?: unknown };
   requested_reviewer?: { login?: unknown };
   requested_team?: { slug?: unknown };
@@ -64,22 +79,26 @@ export function mapGithubEvent(
   let title: string | null;
   let url: string | null;
   let reviewer: string | undefined;
+  let headSha: string | undefined;
+  let draft: boolean | undefined;
 
   if (kind === "pull_request") {
     if (!SUPPORTED_PR_ACTIONS.has(action)) return null;
     title = asString(raw.pull_request?.title);
     url = asString(raw.pull_request?.html_url);
+    headSha = asString(raw.pull_request?.head?.sha) ?? undefined;
+    draft = typeof raw.pull_request?.draft === "boolean" ? raw.pull_request.draft : undefined;
 
     if (action === "closed") {
       resolvedAction = raw.pull_request?.merged === true ? "merged" : "closed";
-    } else if (action === "review_requested") {
-      resolvedAction = "review_requested";
+    } else if (action === "review_requested" || action === "review_request_removed") {
+      resolvedAction = action;
       reviewer =
         asString(raw.requested_reviewer?.login) ??
         asString(raw.requested_team?.slug) ??
         undefined;
     } else {
-      resolvedAction = "opened";
+      resolvedAction = action as GithubEventAction;
     }
   } else {
     if (!SUPPORTED_ISSUE_ACTIONS.has(action)) return null;
@@ -100,5 +119,7 @@ export function mapGithubEvent(
     url,
     actor,
     ...(reviewer !== undefined ? { reviewer } : {}),
+    ...(headSha !== undefined ? { headSha } : {}),
+    ...(draft !== undefined ? { draft } : {}),
   };
 }

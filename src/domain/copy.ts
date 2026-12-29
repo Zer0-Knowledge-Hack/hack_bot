@@ -97,15 +97,38 @@ export const GITHUB_ALERT_HEADERS: Readonly<
   "pull_request:closed": "PR cerrado",
   "pull_request:merged": "PR fusionado",
   "pull_request:review_requested": "Revisión solicitada",
+  "pull_request:synchronize": "PR actualizado",
+  "pull_request:reopened": "PR reabierto",
+  "pull_request:converted_to_draft": "PR pasado a borrador",
+  "pull_request:ready_for_review": "PR listo para revisión",
+  "pull_request:review_request_removed": "Solicitud de revisión retirada",
   "issues:opened": "Issue abierto",
   "issues:closed": "Issue cerrado",
   "issues:merged": "Issue fusionado",
   "issues:review_requested": "Revisión solicitada",
+  "issues:synchronize": "Issue actualizado",
+  "issues:reopened": "Issue reabierto",
+  "issues:converted_to_draft": "Issue pasado a borrador",
+  "issues:ready_for_review": "Issue listo para revisión",
+  "issues:review_request_removed": "Solicitud de revisión retirada",
 };
 
 export const githubCopy = {
   reviewerLabel: "Revisor:",
   byLabel: "Por:",
+};
+
+export const reviewNotificationCopy = {
+  immediate: (repo: string, prNumber: number, title: string, url: string) =>
+    `👀 Revisión solicitada en ${repo} #${prNumber}: ${title}\n${url}`,
+  staleReminder: (
+    repo: string,
+    prNumber: number,
+    title: string,
+    url: string,
+    hoursOpen: number,
+  ) =>
+    `⏰ Recordatorio: tienes una revisión pendiente hace ${hoursOpen}h en ${repo} #${prNumber}: ${title}\n${url}`,
 };
 
 // First line of a ClickUp notice, by kind of change. `assigned` must end with

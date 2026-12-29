@@ -23,6 +23,10 @@ import { createD1MemberRepo } from "./adapters/d1/member-repo";
 import { createD1MembershipRepo } from "./adapters/d1/membership-repo";
 import { createD1ProfileRepo } from "./adapters/d1/profile-repo";
 import { createD1RepoTopicLinkRepo } from "./adapters/d1/repo-topic-link-repo";
+import {
+  createD1GithubReviewerResolver,
+  createD1ReviewNotificationRepo,
+} from "./adapters/d1/review-notification-repo";
 import { createD1TeamRepo } from "./adapters/d1/team-repo";
 import { createSafeLogger } from "./adapters/log/safe-logger";
 import { createClickUpAccessTokens } from "./adapters/clickup/access-tokens";
@@ -47,6 +51,10 @@ import { createGithubAppAuth, type GithubAppAuth } from "./adapters/github/app-a
 import { createGithubRestClient } from "./adapters/github/rest-client";
 import { ConfigError } from "./config-error";
 import type { ChatPublisher, FieldCipher, GithubPendingSource, TaskTracker } from "./domain/ports";
+import type {
+  NotifyPendingReviewsDeps,
+  RemindStaleReviewsDeps,
+} from "./domain/usecases/notify-pending-reviews";
 import type { RunDailyDigestDeps } from "./domain/usecases/run-daily-digest";
 import type { RunHackathonJobDeps } from "./domain/usecases/run-hackathon-job";
 import type { RouteGithubEventDeps } from "./domain/usecases/route-github-event";
@@ -287,6 +295,31 @@ export function buildGithubRouter(env: Env): RouteGithubEventDeps {
     repoTopicLinkRepo: createD1RepoTopicLinkRepo(env.DB),
     teamRepo: createD1TeamRepo(env.DB, idGen, clock),
     alertSender: createTelegramAlertSender(api),
+  };
+}
+
+// Same no-Bot, no-PII_KEYRING boundary as `buildGithubRouter`: resolves
+// plaintext `github_username` only and sends DMs via a bare `Api`.
+export function buildGithubReviewNotifier(env: Env): NotifyPendingReviewsDeps {
+  const api = new Api(env.BOT_TOKEN);
+
+  return {
+    reviewNotificationRepo: createD1ReviewNotificationRepo(env.DB),
+    githubReviewerResolver: createD1GithubReviewerResolver(env.DB),
+    chatPublisher: createTelegramChatPublisher(api),
+    clock,
+  };
+}
+
+export function buildStaleReviewReminder(env: Env): RemindStaleReviewsDeps {
+  const api = new Api(env.BOT_TOKEN);
+
+  return {
+    reviewNotificationRepo: createD1ReviewNotificationRepo(env.DB),
+    githubReviewerResolver: createD1GithubReviewerResolver(env.DB),
+    chatPublisher: createTelegramChatPublisher(api),
+    clock,
+    logger: createSafeLogger(),
   };
 }
 
