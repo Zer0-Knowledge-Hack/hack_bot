@@ -91,6 +91,19 @@ describe("pending list format", () => {
     expect(noClickUp).toContain(pendingCopy.clickUpUnavailable);
   });
 
+  it.each([
+    ["/pending", formatMyPending],
+    ["the daily digest", formatDailyDigest],
+  ])("says once in %s that GitHub has more items, with or without a GitHub section", (_name, format) => {
+    for (const counts of [
+      { tasks: 1, issues: 0, reviews: 0 },
+      { tasks: 1, issues: 1, reviews: 1 },
+    ]) {
+      expect(format(pending(counts, true)).split(pendingCopy.moreInGithub)).toHaveLength(2);
+      expect(format(pending(counts, false))).not.toContain(pendingCopy.moreInGithub);
+    }
+  });
+
   it("stays within the limit even when the notes alone do not fit", () => {
     const workspaces = Array.from({ length: 300 }, (_, i) => ({ id: String(i), name: `Workspace number ${i}` }));
     const text = formatMyPending({

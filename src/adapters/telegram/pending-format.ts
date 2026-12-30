@@ -43,6 +43,8 @@ function formatPendingBody(result: MyPendingResult, header: string): string {
         ...(hasMore && i === github.length - 1 ? { footer: pendingCopy.moreInGithub } : {}),
       });
     });
+    // With no GitHub section to close, the notice still has to be said.
+    if (hasMore && github.length === 0) notes.push(pendingCopy.moreInGithub);
   }
 
   // ClickUp section
