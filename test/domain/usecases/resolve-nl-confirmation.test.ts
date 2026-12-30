@@ -28,6 +28,7 @@ import {
   fakeNlConfirmationRepo,
   fakeProfileRepo,
   fakeRepoTopicLinkRepo,
+  fakeReviewNotificationRepo,
   fakeSleep,
   fakeTeamRepo,
 } from "../../fakes";
@@ -72,6 +73,7 @@ function baseSetup(opts: { editThrows?: boolean } = {}) {
     profileRepo: fakeProfileRepo(),
     hackathonAnalysisRepo: fakeHackathonAnalysisRepo(),
     repoTopicLinkRepo: fakeRepoTopicLinkRepo(),
+    reviewNotificationRepo: fakeReviewNotificationRepo(),
     githubOrgClaimRepo: fakeGithubOrgClaimRepo(),
     analysisQuota: fakeAnalysisQuota(),
     analysisJobRepo: fakeAnalysisJobRepo(),

@@ -13,6 +13,7 @@ import type {
   Team,
   FeedbackNote,
   FeedbackStatus,
+  PendingReviewNotification,
 } from "./entities";
 import type { RepoFullName } from "./github";
 import type { MemberId, MembershipId, TeamId } from "./ids";
@@ -194,6 +195,96 @@ export interface AlertSender {
   // return the "send-failed" outcome instead of a 500 (design.md "GitHub
   // route status policy").
   send(chatId: number, threadId: number, text: string, spans?: TextSpan[]): Promise<void>;
+}
+
+// Resolves a GitHub login to a team member's Telegram user id using plaintext
+// `profile_fields.github_username` (never touches encrypted PII or PII_KEYRING).
+export interface GithubReviewerResolver {
+  findTelegramUserIdByGithubLogin(
+    teamId: TeamId,
+    githubLogin: string,
+  ): Promise<number | null>;
+}
+
+export interface UpsertPendingReviewInput {
+  repo: RepoFullName;
+  prNumber: number;
+  headSha: string;
+  reviewerLogin: string;
+  prTitle: string;
+  prUrl: string;
+  isDraft: boolean;
+  requestedAt: number;
+  lastNotifiedAt: number | null;
+  updatedAt: number;
+}
+
+export interface ReviewNotificationRepo {
+  upsertPending(teamId: TeamId, input: UpsertPendingReviewInput): Promise<void>;
+  updateHeadSha(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+    headSha: string,
+    updatedAt: number,
+    meta?: { prTitle?: string; prUrl?: string },
+  ): Promise<void>;
+  updateDraftStatus(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+    isDraft: boolean,
+    updatedAt: number,
+    meta?: { headSha?: string; prTitle?: string; prUrl?: string },
+  ): Promise<void>;
+  listPendingByPr(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+  ): Promise<PendingReviewNotification[]>;
+  markReviewerResolved(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+    reviewerLogin: string,
+    updatedAt: number,
+  ): Promise<void>;
+  markPrClosed(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+    updatedAt: number,
+  ): Promise<void>;
+  reopenPr(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+    isDraft: boolean,
+    requestedAt: number,
+    updatedAt: number,
+    meta?: { headSha?: string; prTitle?: string; prUrl?: string },
+  ): Promise<void>;
+  markRepoClosed(
+    teamId: TeamId,
+    repo: RepoFullName,
+    updatedAt: number,
+  ): Promise<void>;
+  markNotified(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+    reviewerLogin: string,
+    notifiedAt: number,
+  ): Promise<void>;
+  // Cross-team scan for the scheduled stale-reminder job: returns open,
+  // non-draft pending review requests for repos still linked in
+  // `repo_topic_links` where `requested_at <= now - staleAfterMs` and
+  // `(last_notified_at IS NULL OR last_notified_at <= now - cooldownMs)`.
+  listStalePending(
+    now: number,
+    staleAfterMs: number,
+    cooldownMs: number,
+  ): Promise<PendingReviewNotification[]>;
 }
 
 // --- Hackathon analysis ports (design.md "Interfaces / Contracts") ---
@@ -649,6 +740,18 @@ export interface GithubPendingSource {
     githubLogins: readonly string[],
     repos: readonly RepoFullName[],
   ): Promise<Map<string, GithubPendingItems>>;
+}
+
+export interface GithubReviewState {
+  open: boolean;
+  draft: boolean;
+  // Lowercase logins of the individuals whose review is still requested.
+  reviewers: string[];
+}
+
+// Read-only lookup of one pull request. Throws GithubUnavailableError.
+export interface GithubReviewStateSource {
+  getReviewState(repo: RepoFullName, prNumber: number): Promise<GithubReviewState>;
 }
 
 export interface TeamDigestSettings {

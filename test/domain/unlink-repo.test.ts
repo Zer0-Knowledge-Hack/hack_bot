@@ -4,9 +4,11 @@ import { NotFoundError, UnauthorizedError } from "../../src/domain/errors";
 import { parseRepoFullName } from "../../src/domain/github";
 import { asMemberId, asMembershipId, asTeamId } from "../../src/domain/ids";
 import {
+  fakeClock,
   fakeMemberRepo,
   fakeMembershipRepo,
   fakeRepoTopicLinkRepo,
+  fakeReviewNotificationRepo,
 } from "../fakes";
 
 const teamId = asTeamId("team-1");
@@ -17,6 +19,8 @@ function makeDeps() {
   return {
     membershipRepo: fakeMembershipRepo(memberRepo),
     repoTopicLinkRepo: fakeRepoTopicLinkRepo(),
+    reviewNotificationRepo: fakeReviewNotificationRepo(),
+    clock: fakeClock(5000),
   };
 }
 
@@ -102,5 +106,46 @@ describe("unlinkRepo", () => {
     const removed = await unlinkRepo({ teamId, actorMembershipId: adminId, repo }, deps);
 
     expect(removed).toBe(false);
+  });
+
+  it("closes pending review notifications for the unlinked repo", async () => {
+    const deps = makeDeps();
+    const adminId = asMembershipId("m-admin");
+    deps.membershipRepo.rows.push({
+      id: adminId,
+      teamId,
+      memberId: asMemberId("u-admin"),
+      role: "admin",
+      joinedAt: 0,
+    });
+    deps.repoTopicLinkRepo.rows.push({
+      teamId,
+      repoFullName: repo,
+      orgLogin: "octocat",
+      threadId: 10,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    await deps.reviewNotificationRepo.upsertPending(teamId, {
+      repo,
+      prNumber: 7,
+      headSha: "sha-7",
+      reviewerLogin: "alice",
+      prTitle: "PR 7",
+      prUrl: "https://github.com/octocat/hello-world/pull/7",
+      isDraft: false,
+      requestedAt: 1000,
+      lastNotifiedAt: 1000,
+      updatedAt: 1000,
+    });
+
+    const removed = await unlinkRepo(
+      { teamId, actorMembershipId: adminId, repo },
+      deps,
+    );
+
+    expect(removed).toBe(true);
+    expect(deps.reviewNotificationRepo.rows[0]?.state).toBe("closed");
+    expect(deps.reviewNotificationRepo.rows[0]?.updatedAt).toBe(5000);
   });
 });

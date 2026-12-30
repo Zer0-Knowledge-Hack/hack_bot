@@ -1,4 +1,4 @@
-import { GITHUB_ALERT_HEADERS, githubCopy } from "./copy";
+import { GITHUB_ALERT_HEADERS, githubCopy, reviewNotificationCopy } from "./copy";
 
 // Domain-only GitHub event model. The adapter mapper (adapters/github) is
 // the only place that reads raw webhook JSON — the domain never sees
@@ -31,12 +31,18 @@ export function parseRepoReference(raw: string): RepoFullName | null {
   return parseRepoFullName(url ? `${url[1]}/${url[2]}` : trimmed);
 }
 
-export type GithubEventKind = "pull_request" | "issues";
+export type GithubEventKind = "pull_request" | "issues" | "pull_request_review";
 export type GithubEventAction =
   | "opened"
   | "closed"
   | "merged"
-  | "review_requested";
+  | "review_requested"
+  | "synchronize"
+  | "reopened"
+  | "converted_to_draft"
+  | "ready_for_review"
+  | "review_request_removed"
+  | "submitted";
 
 // Allowlisted fields only (design.md "Allowlisted Fields Only, No Payload
 // Storage or Logging"). `reviewer` and `actor` are logins only.
@@ -50,6 +56,26 @@ export interface GithubEvent {
   url: string;
   actor: string;
   reviewer?: string;
+  reviewerIsTeam?: boolean;
+  headSha?: string;
+  draft?: boolean;
+}
+
+// Actions that post an alert to the linked forum topic. Noisy lifecycle
+// transitions (synchronize, draft toggles, review_request_removed) are
+// tracked for per-member DMs without spamming forum topics.
+const TOPIC_ALERT_EVENTS: ReadonlySet<`${GithubEventKind}:${GithubEventAction}`> = new Set([
+  "pull_request:opened",
+  "pull_request:closed",
+  "pull_request:merged",
+  "pull_request:review_requested",
+  "pull_request:reopened",
+  "issues:opened",
+  "issues:closed",
+]);
+
+export function shouldSendTopicAlert(event: GithubEvent): boolean {
+  return TOPIC_ALERT_EVENTS.has(`${event.kind}:${event.action}`);
 }
 
 // Telegram's hard limit (design.md "Message"). Title is capped separately
@@ -67,6 +93,39 @@ export function formatGithubAlert(event: GithubEvent): string {
     event.url,
   ].filter((line): line is string => line !== null);
   return truncate(lines.join("\n"), MESSAGE_MAX);
+}
+
+export function formatReviewRequestedDm(params: {
+  repo: RepoFullName;
+  prNumber: number;
+  title: string;
+  url: string;
+}): string {
+  const title = truncate(params.title, TITLE_MAX);
+  return truncate(
+    reviewNotificationCopy.immediate(params.repo, params.prNumber, title, params.url),
+    MESSAGE_MAX,
+  );
+}
+
+export function formatStaleReviewReminderDm(params: {
+  repo: RepoFullName;
+  prNumber: number;
+  title: string;
+  url: string;
+  hoursOpen: number;
+}): string {
+  const title = truncate(params.title, TITLE_MAX);
+  return truncate(
+    reviewNotificationCopy.staleReminder(
+      params.repo,
+      params.prNumber,
+      title,
+      params.url,
+      params.hoursOpen,
+    ),
+    MESSAGE_MAX,
+  );
 }
 
 function truncate(text: string, max: number): string {

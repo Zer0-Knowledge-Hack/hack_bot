@@ -35,6 +35,8 @@ describe("migrations/0001_init.sql", () => {
       // github_org_claims and repo_topic_links: migrations/0002_github_alerts.sql
       // (PR2 covers their own FK/UNIQUE/CHECK migration tests).
       "github_org_claims",
+      // github_review_notifications: migrations/0015_github_review_notifications.sql
+      "github_review_notifications",
       // hackathon_analyses, hackathon_analysis_jobs, hackathon_analysis_usage:
       // migrations/0003_hackathon_analysis.sql (PR5 — see the describe block
       // below plus test/adapters/d1/hackathon-analysis-repo.test.ts for the

@@ -26,6 +26,7 @@ import {
   fakeNlConfirmationRepo,
   fakeProfileRepo,
   fakeRepoTopicLinkRepo,
+  fakeReviewNotificationRepo,
   fakeTeamRepo,
 } from "../../fakes";
 import { asMemberId, asMembershipId, asTeamId } from "../../../src/domain/ids";
@@ -102,6 +103,7 @@ function makeBot(
   const chatAdminChecker = fakeChatAdminChecker(admins);
   const githubOrgClaimRepo = fakeGithubOrgClaimRepo();
   const repoTopicLinkRepo = fakeRepoTopicLinkRepo();
+  const reviewNotificationRepo = fakeReviewNotificationRepo();
   const hackathonAnalysisRepo = fakeHackathonAnalysisRepo();
   const analysisQuota = fakeAnalysisQuota({ result: hackathon.quota ?? "ok" });
   const analysisJobQueue = fakeAnalysisJobQueue({ throws: hackathon.queueThrows ?? false });
@@ -117,6 +119,7 @@ function makeBot(
     chatAdminChecker,
     githubOrgClaimRepo,
     repoTopicLinkRepo,
+    reviewNotificationRepo,
     hackathonAnalysisRepo,
     analysisQuota,
     analysisJobQueue,

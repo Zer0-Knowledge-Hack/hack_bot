@@ -2,7 +2,8 @@
 
 `hack_bot` uses an Organization GitHub App (read-only) to list each member's
 open assigned issues and pending pull request review requests across
-repositories already linked via `/linkrepo`.
+repositories already linked via `/linkrepo`. It also uses it to confirm that a
+review is still requested before sending a stale-review reminder.
 
 If the GitHub App secrets are not configured, `/pending` and the daily DM digest
 degrade gracefully and continue serving ClickUp tasks without failing.

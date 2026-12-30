@@ -137,6 +137,126 @@ describe("routeGithubEvent", () => {
     await expect(routeGithubEvent(makeEvent(), deps)).rejects.toThrow(NotFoundError);
     expect(deps.alertSender.sent).toHaveLength(0);
   });
+
+  it.each([
+    "synchronize",
+    "converted_to_draft",
+    "ready_for_review",
+    "review_request_removed",
+  ] as const)(
+    "returns silent (without spamming the forum topic) for pull_request:%s on a linked repo",
+    async (action) => {
+      const deps = makeDeps();
+      deps.githubOrgClaimRepo.rows.push({ teamId, orgLogin: "octocat" });
+      deps.repoTopicLinkRepo.rows.push({
+        teamId,
+        repoFullName: repo,
+        orgLogin: "octocat",
+        threadId: 55,
+        createdAt: 0,
+        updatedAt: 0,
+      });
+      deps.teamRepo.rows.push({ id: teamId, chatId: 999, dataTopicThreadId: null, createdAt: 0 });
+
+      const result = await routeGithubEvent(makeEvent({ action }), deps);
+
+      expect(result).toEqual({ kind: "silent", teamId });
+      expect(deps.alertSender.sent).toHaveLength(0);
+    },
+  );
+
+  it("delivers a topic alert for pull_request:reopened on a linked repo", async () => {
+    const deps = makeDeps();
+    deps.githubOrgClaimRepo.rows.push({ teamId, orgLogin: "octocat" });
+    deps.repoTopicLinkRepo.rows.push({
+      teamId,
+      repoFullName: repo,
+      orgLogin: "octocat",
+      threadId: 55,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    deps.teamRepo.rows.push({ id: teamId, chatId: 999, dataTopicThreadId: null, createdAt: 0 });
+
+    const result = await routeGithubEvent(makeEvent({ action: "reopened" }), deps);
+
+    expect(result).toEqual({ kind: "delivered", teamId });
+    expect(deps.alertSender.sent).toHaveLength(1);
+    expect(deps.alertSender.sent[0]?.text).toContain("PR reabierto");
+  });
+
+  it("still delivers a topic alert for team review requests (reviewerIsTeam: true)", async () => {
+    const deps = makeDeps();
+    deps.githubOrgClaimRepo.rows.push({ teamId, orgLogin: "octocat" });
+    deps.repoTopicLinkRepo.rows.push({
+      teamId,
+      repoFullName: repo,
+      orgLogin: "octocat",
+      threadId: 55,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    deps.teamRepo.rows.push({ id: teamId, chatId: 999, dataTopicThreadId: null, createdAt: 0 });
+
+    const result = await routeGithubEvent(
+      makeEvent({
+        action: "review_requested",
+        reviewer: "core-team",
+        reviewerIsTeam: true,
+      }),
+      deps,
+    );
+
+    expect(result).toEqual({ kind: "delivered", teamId });
+    expect(deps.alertSender.sent).toHaveLength(1);
+    expect(deps.alertSender.sent[0]?.text).toContain("Revisor: core-team");
+  });
+
+  it("returns silent for pull_request_review:submitted without posting to the forum topic", async () => {
+    const deps = makeDeps();
+    deps.githubOrgClaimRepo.rows.push({ teamId, orgLogin: "octocat" });
+    deps.repoTopicLinkRepo.rows.push({
+      teamId,
+      repoFullName: repo,
+      orgLogin: "octocat",
+      threadId: 55,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    deps.teamRepo.rows.push({ id: teamId, chatId: 999, dataTopicThreadId: null, createdAt: 0 });
+
+    const result = await routeGithubEvent(
+      makeEvent({ kind: "pull_request_review", action: "submitted", reviewer: "alice" }),
+      deps,
+    );
+
+    expect(result).toEqual({ kind: "silent", teamId });
+    expect(deps.alertSender.sent).toHaveLength(0);
+  });
+
+  it("runs beforeTopicAlert before sending the topic alert so a tracking failure prevents duplicate alerts", async () => {
+    const deps = makeDeps();
+    deps.githubOrgClaimRepo.rows.push({ teamId, orgLogin: "octocat" });
+    deps.repoTopicLinkRepo.rows.push({
+      teamId,
+      repoFullName: repo,
+      orgLogin: "octocat",
+      threadId: 55,
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    deps.teamRepo.rows.push({ id: teamId, chatId: 999, dataTopicThreadId: null, createdAt: 0 });
+
+    await expect(
+      routeGithubEvent(makeEvent(), {
+        ...deps,
+        beforeTopicAlert: async () => {
+          throw new Error("D1 tracking failed");
+        },
+      }),
+    ).rejects.toThrow("D1 tracking failed");
+    expect(deps.alertSender.sent).toHaveLength(0);
+  });
 });
 
 // REL-001 (PR2 review correction): fakeGithubOrgClaimRepo must normalize

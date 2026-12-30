@@ -1,7 +1,12 @@
 import { NotFoundError, UnauthorizedError } from "../errors";
 import type { RepoFullName } from "../github";
 import type { MembershipId, TeamId } from "../ids";
-import type { MembershipRepo, RepoTopicLinkRepo } from "../ports";
+import type {
+  Clock,
+  MembershipRepo,
+  RepoTopicLinkRepo,
+  ReviewNotificationRepo,
+} from "../ports";
 
 export interface UnlinkRepoInput {
   teamId: TeamId;
@@ -12,6 +17,8 @@ export interface UnlinkRepoInput {
 export interface UnlinkRepoDeps {
   membershipRepo: MembershipRepo;
   repoTopicLinkRepo: RepoTopicLinkRepo;
+  reviewNotificationRepo: ReviewNotificationRepo;
+  clock: Clock;
 }
 
 // Returns false (not an error) when there was nothing to remove — unlinking
@@ -31,5 +38,13 @@ export async function unlinkRepo(
     throw new UnauthorizedError("Only a team admin may unlink a repo");
   }
 
-  return deps.repoTopicLinkRepo.remove(input.teamId, input.repo);
+  const removed = await deps.repoTopicLinkRepo.remove(input.teamId, input.repo);
+  if (removed) {
+    await deps.reviewNotificationRepo.markRepoClosed(
+      input.teamId,
+      input.repo,
+      deps.clock.now(),
+    );
+  }
+  return removed;
 }

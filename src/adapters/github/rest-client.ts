@@ -4,6 +4,7 @@ import type {
   GithubPendingItem,
   GithubPendingItems,
   GithubPendingSource,
+  GithubReviewStateSource,
   Sleep,
 } from "../../domain/ports";
 import type { GithubAppAuth } from "./app-auth";
@@ -139,7 +140,7 @@ function parseRetryAfterMs(header: string | null): number | null {
 
 export function createGithubRestClient(
   options: GithubRestClientOptions,
-): GithubPendingSource {
+): GithubPendingSource & GithubReviewStateSource {
   const apiBase = (options.apiBaseUrl ?? DEFAULT_API_BASE).replace(/\/+$/, "");
   const sleep: Sleep =
     options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -225,6 +226,19 @@ export function createGithubRestClient(
   }
 
   return {
+    async getReviewState(repo: RepoFullName, prNumber: number) {
+      const body = await fetchGithubJson(`${apiBase}/repos/${repo}/pulls/${prNumber}`);
+      const pull = body as { state?: unknown; draft?: unknown; requested_reviewers?: unknown } | null;
+      if (typeof pull?.state !== "string" || !Array.isArray(pull.requested_reviewers)) {
+        throw new GithubUnavailableError("Malformed GitHub pull response", "bad-response");
+      }
+      return {
+        open: pull.state === "open",
+        draft: pull.draft === true,
+        reviewers: extractLogins(pull.requested_reviewers),
+      };
+    },
+
     async listPendingForUser(
       githubLogin: string,
       repos: readonly RepoFullName[],
