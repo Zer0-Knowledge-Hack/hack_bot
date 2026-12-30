@@ -8,13 +8,16 @@ import {
   TRACKER_NOTICE_HEADERS,
   moreItems,
   participationCopy,
+  triageCopy,
 } from "../../src/domain/copy";
 import {
+  aiConnectPageCopy,
   commonCopy,
   clickupCopy,
   clickupPageCopy,
   dataChannelCopy,
   digestCopy,
+  githubCallbackPageCopy,
   hackathonCopy,
   joinCopy,
   participateButton,
@@ -30,6 +33,8 @@ import {
   roleCopy,
   setupCopy,
   teamResolutionCopy,
+  triageButtons,
+  triageCommandCopy,
 } from "../../src/adapters/telegram/copy";
 
 // Guard for the Spanish-copy change: every bot-authored string reachable from
@@ -106,6 +111,11 @@ const CATALOGS: Array<[string, Catalog]> = [
       status: digestCopy.status(true, "todos los días a las 09:00 UTC"),
     } as unknown as Catalog,
   ],
+  ["triageCopy", triageCopy as unknown as Catalog],
+  ["triageButtons", triageButtons as unknown as Catalog],
+  ["triageCommandCopy", triageCommandCopy as unknown as Catalog],
+  ["aiConnectPageCopy", aiConnectPageCopy as unknown as Catalog],
+  ["githubCallbackPageCopy", githubCallbackPageCopy as unknown as Catalog],
 ];
 
 describe("copy catalogs are Spanish", () => {

@@ -218,3 +218,81 @@ export interface PendingReviewNotification {
   updatedAt: number;
 }
 
+// --- Phase 3: On-Demand PR Triage, Per-User Workers AI, Memory & User-Signed Reviews ---
+
+export interface PrTriageJobMessage {
+  v: 1;
+  kind: "pr-triage";
+  teamId: TeamId;
+  repo: RepoFullName;
+  prNumber: number;
+  telegramUserId: number;
+  chatId: number;
+}
+
+export type PrTriageVerdictStatus = "active" | "submitting" | "voided" | "submitted" | "expired";
+export type PrTriageVerdictKind = "approve" | "request_changes" | "review_locally";
+
+export interface PrTriageVerdict {
+  id: string;
+  teamId: TeamId;
+  repo: RepoFullName;
+  prNumber: number;
+  headSha: string;
+  telegramUserId: number;
+  status: PrTriageVerdictStatus;
+  verdict: PrTriageVerdictKind;
+  summary: string;
+  draftedComment: string;
+  pendingEdit: boolean;
+  dmMessageId: number | null;
+  expiresAt: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface UserTriageMemory {
+  telegramUserId: number;
+  preferences: string;
+  criteria: string;
+  skillMd: string;
+  updatedAt: number;
+}
+
+export interface TeamTriageBaseline {
+  teamId: TeamId;
+  criteria: string;
+  updatedAt: number;
+}
+
+export interface RepoTriageRules {
+  teamId: TeamId;
+  repo: RepoFullName;
+  extraSensitivePaths: string[];
+  updatedAt: number;
+}
+
+export interface PrTriageFileChange {
+  filename: string;
+  previousFilename?: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  patch?: string;
+}
+
+export interface PrTriageMetadata {
+  repo: RepoFullName;
+  prNumber: number;
+  title: string;
+  body: string;
+  url: string;
+  headSha: string;
+  isDraft: boolean;
+  state: "open" | "closed";
+  ciState: "passing" | "failing" | "pending" | "unknown" | "error";
+  totalChangedLines: number;
+  filesTruncated?: boolean;
+  files: PrTriageFileChange[];
+}
+

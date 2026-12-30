@@ -331,3 +331,153 @@ export const digestCopy = {
   usage: "Uso: /digest [on|off] o (admin) /digest schedule <HH:00|off>",
   notConfigured: "El resumen diario no está disponible.",
 };
+
+export const triageCommandCopy = {
+  aiPrivateOnly: "Usa /ai en chat privado para gestionar tu conexión de Workers AI.",
+  aiNotConfigured: "La conexión de Workers AI no está configurada (falta BOT_PUBLIC_URL).",
+  aiJoinFirst: "Primero únete a un equipo con /join antes de conectar Workers AI.",
+  aiConnectLink: (url: string) =>
+    `Abre este enlace seguro de un solo uso (expira en 10 minutos) para guardar tu Cloudflare Account ID y tu API Token de Workers AI:\n${url}\n\nNunca envíes tus credenciales por Telegram.`,
+  aiDisconnected: "Tus credenciales de Cloudflare Workers AI fueron eliminadas.",
+  aiStatusConnected:
+    "Tu cuenta personal de Cloudflare Workers AI está conectada. Usa /ai disconnect para eliminarla.",
+  aiStatusDisconnected:
+    "No tienes una cuenta de Cloudflare Workers AI conectada. Usa /ai connect para vincularla.",
+  aiUsage: "Uso: /ai connect | /ai disconnect | /ai status",
+
+  githubPrivateOnly: "Usa /github en chat privado para gestionar tu cuenta de GitHub.",
+  githubNotConfigured: "La conexión OAuth de GitHub no está configurada.",
+  githubJoinFirst: "Primero únete a un equipo con /join antes de conectar GitHub.",
+  githubConnectLink: (url: string) =>
+    `Autoriza tu cuenta de GitHub aquí para firmar tus revisiones con tu propio usuario:\n${url}\n\nLuego envía el código de confirmación con /github confirm <código>.`,
+  githubConfirmUsage: "Uso: /github confirm <código>",
+  githubConnected: (login: string) => `Cuenta de GitHub conectada: @${login}.`,
+  githubBadCode: "Código inválido o expirado. Vuelve a ejecutar /github connect.",
+  githubDisconnected: "Tu conexión OAuth de GitHub fue eliminada.",
+  githubStatusConnected: (login: string) =>
+    `Cuenta de GitHub conectada: @${login}. Usa /github disconnect para desvincularla.`,
+  githubStatusDisconnected:
+    "No tienes una cuenta de GitHub conectada. Usa /github connect para vincularla.",
+  githubUsage:
+    "Uso: /github connect | /github confirm <código> | /github disconnect | /github status",
+
+  memoryPrivateOnly: "Usa /memory en chat privado para configurar tu memoria y skills.",
+  memoryUnavailable: "La memoria de triage no está disponible.",
+  memoryEmpty:
+    "No tienes memoria ni skills guardados.\nUsa /memory set <criterios>, /memory prefs <preferencias>, o envía un archivo .md (máximo 8 KB).",
+  memoryHeader: (bytes: number | string, maxBytes: number | string) =>
+    `Memoria de triage (${bytes}/${maxBytes} bytes):`,
+  memoryCleared: "Tu memoria y skills de triage fueron eliminados.",
+  memorySubUsage: (sub: string) => `Uso: /memory ${sub} <texto>`,
+  memoryUpdated: (bytes: number | string, maxBytes: number | string) =>
+    `Memoria actualizada (${bytes}/${maxBytes} bytes).`,
+  memoryLimitExceeded: (maxBytes: number | string, actualBytes: number | string) =>
+    `Se excedió el límite de ${maxBytes} bytes (${actualBytes} bytes). Reduce el texto o usa /memory clear.`,
+  memoryUsage:
+    "Uso: /memory show | /memory set <texto> | /memory append <texto> | /memory prefs <texto> | /memory clear",
+  skillTooLarge: (maxBytes: number | string) =>
+    `El archivo .md supera el límite máximo de ${maxBytes} bytes.`,
+  skillSaved: (bytes: number | string, maxBytes: number | string) =>
+    `Skill .md guardado (${bytes}/${maxBytes} bytes totales).`,
+  skillProcessError: "No se pudo procesar el archivo .md. Inténtalo de nuevo.",
+
+  triageUnavailable: "La configuración de triage no está disponible.",
+  triageAdminOnly: "Solo un administrador del equipo puede configurar las reglas de triage.",
+  baselineCurrent: (criteria: string) => `Criterios base del equipo:\n${criteria}`,
+  baselineEmpty: "No hay criterios base configurados. Uso: /triage baseline <texto>",
+  baselineUpdated: "Criterios base del equipo actualizados.",
+  baselineLimitExceeded: (maxBytes: number | string, actualBytes: number | string) =>
+    `Los criterios base superan el límite de ${maxBytes} bytes (${actualBytes} bytes).`,
+  pathsUsage: "Uso: /triage paths <owner/repo> <ruta1,ruta2,...>",
+  pathsCurrent: (repo: string, paths: string) =>
+    `Rutas sensibles extra para ${repo}: ${paths}`,
+  pathsEmpty: (repo: string) => `No hay rutas sensibles extra para ${repo}.`,
+  pathsUpdated: (repo: string, paths: string) =>
+    `Rutas sensibles extra actualizadas para ${repo}: ${paths}`,
+  triageUsage: "Uso: /triage baseline <texto> | /triage paths <owner/repo> <ruta1,ruta2,...>",
+
+  editCancelled: "Edición de borrador cancelada. El veredicto sigue activo.",
+  noPendingEdit: "No tienes ninguna edición de borrador en curso.",
+  analyzeInvalid: "Referencia de PR inválida.",
+  analyzeNotConfigured: "El triage de PRs no está configurado.",
+  analyzeStarted: "Revisando PR...",
+  analyzeRepoNotFound: (repo: string) =>
+    `No encontré el repositorio ${repo} vinculado a ninguno de tus equipos.`,
+  analyzeEnqueueFailed: (repo: string, prNumber: number | string) =>
+    `No pude encolar la revisión de ${repo}#${prNumber}. Inténtalo de nuevo.`,
+
+  actionUnavailable: "Acción no disponible.",
+  verdictCancelled: "Cancelado.",
+  verdictExpired: "Este veredicto ya expiró o fue invalidado.",
+  editPromptCallback: "Envía tu comentario editado en este chat.",
+  editPromptMessage:
+    "Responde en este chat privado con el comentario que deseas enviar (expira en 15 min; usa /cancel para salir sin cancelar el veredicto).",
+  githubOAuthMissing: "GitHub OAuth no está configurado.",
+  reviewSubmitting: "Enviando revisión a GitHub...",
+  reviewSubmitted: (actionLabel: string, repo: string, prNumber: number | string, shortSha: string, login: string) =>
+    `✅ ${actionLabel} en ${repo}#${prNumber} (SHA ${shortSha}) firmado por @${login}.`,
+  reviewConnectGithubFirst:
+    "Para enviar revisiones firmadas con tu cuenta de GitHub, primero conéctala con /github connect.",
+  reviewStaleSha:
+    "El PR recibió nuevos commits (cambió el head_sha). Vuelve a revisarlo antes de enviar una decisión.",
+  reviewStaleVoided: "Este veredicto fue invalidado por nuevos commits en el PR.",
+  reviewStaleSubmitted: "Este veredicto ya fue enviado anteriormente.",
+  reviewStaleExpired: "Este veredicto expiró. Vuelve a revisar el PR.",
+  reviewNotFound: "No encontré un veredicto válido para esta acción.",
+  reviewGithubFailed:
+    "GitHub rechazó o no pudo procesar la revisión. Verifica tu conexión con /github status.",
+  draftEmptyAfterSanitize:
+    "El comentario quedó vacío tras limpiar atribución. Envía un comentario válido.",
+  draftUpdated: (repo: string, prNumber: number | string, shortSha: string, comment: string) =>
+    `Borrador actualizado para ${repo}#${prNumber} (SHA ${shortSha}):\n\n${comment}`,
+  pathsNone: "(ninguna)",
+  actionApproved: "Aprobación enviada",
+  actionRequestedChanges: "Cambios solicitados",
+  memoryPrefsLabel: "Preferencias:",
+  memoryCriteriaLabel: "Criterios:",
+  memorySkillLabel: "Skill (.md):",
+};
+
+export const triageButtons = {
+  analyzePr: "🔍 Analizar PR",
+  approve: "✅ Aprobar",
+  cancel: "❌ Cancelar",
+  requestChanges: "📤 Enviar cambios",
+  editComment: "✏️ Editar comentario",
+};
+
+export const aiConnectPageCopy = {
+  formTitle: "Conectar Workers AI",
+  formHeading: "Conectar Cloudflare Workers AI",
+  formWarningPrefix:
+    "Este enlace de un solo uso vincula estas credenciales únicamente con la cuenta de Telegram que ejecutó ",
+  formWarningCommand: "/ai connect",
+  formWarningSuffix: ". No abras enlaces compartidos por otras personas.",
+  formHintPrefix:
+    "Tus credenciales se cifran con AES-GCM y nunca pasan por Telegram. Usa un token con permisos de ",
+  formHintScope: "Workers AI (Read + Edit)",
+  formHintSuffix: ".",
+  accountIdLabel: "Cloudflare Account ID (32 caracteres hex)",
+  apiTokenLabel: "Workers AI API Token",
+  submitButton: "Guardar credenciales",
+  invalidTokenTitle: "Enlace inválido o expirado",
+  invalidTokenBody:
+    "El enlace expiró o ya fue utilizado. Ejecuta /ai connect en el chat privado para generar uno nuevo.",
+  invalidInputTitle: "Credenciales con formato inválido",
+  invalidInputBody:
+    "Verifica que el Account ID tenga 32 caracteres hexadecimales y el API Token sea válido.",
+  connectedTitle: "Workers AI conectado",
+  connectedBody:
+    "Tus credenciales se guardaron cifradas. Ya puedes cerrar esta pestaña y volver a Telegram.",
+  internalErrorTitle: "Error interno",
+  formLoadErrorBody: "No se pudo cargar el formulario.",
+  saveErrorBody: "No se pudieron guardar las credenciales.",
+};
+
+export const githubCallbackPageCopy = {
+  connectedTitle: "GitHub conectado",
+  sendCode: "Envía este código en el chat privado con el bot para completar la conexión:",
+  failedTitle: "No se pudo conectar GitHub",
+  failedBody:
+    "El enlace expiró o ya fue utilizado. Vuelve a ejecutar /github connect en el chat privado.",
+};

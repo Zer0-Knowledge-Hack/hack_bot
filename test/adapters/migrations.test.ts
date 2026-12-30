@@ -49,11 +49,25 @@ describe("migrations/0001_init.sql", () => {
       // nl_classify_quota + nl_confirmations: migrations/0005_natural_language_text.sql
       "nl_classify_quota",
       "nl_confirmations",
+      // pr_triage_verdicts: migrations/0016_user_ai_and_memory.sql
+      "pr_triage_verdicts",
       "profile_fields",
       "repo_topic_links",
+      // repo_triage_rules: migrations/0016_user_ai_and_memory.sql
+      "repo_triage_rules",
       "team_digest_settings",
+      // team_triage_baseline: migrations/0016_user_ai_and_memory.sql
+      "team_triage_baseline",
       "teams",
+      // user_ai_connect_tokens, user_ai_connections: migrations/0016_user_ai_and_memory.sql
+      "user_ai_connect_tokens",
+      "user_ai_connections",
       "user_digest_preferences",
+      // user_github_oauth_connections, user_github_oauth_states, user_triage_memory:
+      // migrations/0016_user_ai_and_memory.sql
+      "user_github_oauth_connections",
+      "user_github_oauth_states",
+      "user_triage_memory",
     ]);
   });
 
@@ -673,6 +687,56 @@ describe("migrations/0014_digest_settings.sql", () => {
         "INSERT INTO digest_deliveries (team_id, telegram_user_id, utc_day, sent_at) VALUES (?, ?, ?, ?)",
       )
         .bind("team-digest-mig", 42, "2026-01", 0)
+        .run(),
+    ).rejects.toThrow(/CHECK/i);
+  });
+});
+
+describe("migrations/0016_user_ai_and_memory.sql", () => {
+  it("enforces CHECK and FK constraints on Phase 3 tables", async () => {
+    await env.DB.prepare(
+      "INSERT INTO teams (id, telegram_chat_id, created_at) VALUES (?, ?, ?)",
+    )
+      .bind("team-phase3-mig", 9201, 0)
+      .run();
+
+    // repo_triage_rules requires lowercase repo
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO repo_triage_rules (team_id, repo, extra_sensitive_paths, updated_at) VALUES (?, ?, ?, ?)",
+      )
+        .bind("team-phase3-mig", "Org/Repo", "[]", 0)
+        .run(),
+    ).rejects.toThrow(/CHECK/i);
+
+    // user_github_oauth_connections requires lowercase github_login
+    await expect(
+      env.DB.prepare(
+        "INSERT INTO user_github_oauth_connections (telegram_user_id, github_login, tokens, key_version, updated_at) VALUES (?, ?, ?, ?, ?)",
+      )
+        .bind(777, "Alice", new Uint8Array([1]).buffer, 1, 0)
+        .run(),
+    ).rejects.toThrow(/CHECK/i);
+
+    // pr_triage_verdicts enforces status CHECK
+    await expect(
+      env.DB.prepare(
+        `INSERT INTO pr_triage_verdicts
+          (id, team_id, repo, pr_number, head_sha, telegram_user_id, status, verdict, summary, drafted_comment, pending_edit, expires_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', 0, 1000, 0, 0)`,
+      )
+        .bind("v-bad-status", "team-phase3-mig", "org/repo", 1, "abc", 777, "bogus", "approve")
+        .run(),
+    ).rejects.toThrow(/CHECK/i);
+
+    // pr_triage_verdicts enforces verdict CHECK
+    await expect(
+      env.DB.prepare(
+        `INSERT INTO pr_triage_verdicts
+          (id, team_id, repo, pr_number, head_sha, telegram_user_id, status, verdict, summary, drafted_comment, pending_edit, expires_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', 0, 1000, 0, 0)`,
+      )
+        .bind("v-bad-verdict", "team-phase3-mig", "org/repo", 1, "abc", 777, "active", "merge")
         .run(),
     ).rejects.toThrow(/CHECK/i);
   });

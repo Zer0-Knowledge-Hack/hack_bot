@@ -18,14 +18,18 @@ In your GitHub organization (**Settings → Developer settings → GitHub Apps �
 
 ### Repository Permissions (Exact Minimum)
 
-Grant **Read-only** access to the following two permissions (leave everything else **No access**):
+Grant the following repository permissions (leave everything else **No access**):
 
-| Permission | Access |
-|---|---|
-| **Issues** (`issues`) | Read-only |
-| **Pull requests** (`pull_requests`) | Read-only |
+| Permission | Access | Used By |
+|---|---|---|
+| **Issues** (`issues`) | Read-only | Phase 1 (`/pending`, daily digest) |
+| **Pull requests** (`pull_requests`) | **Read and write** | Phase 1 & 3 reading + Phase 3 user-signed `POST /pulls/{number}/reviews` |
+| **Checks** (`checks`) | Read-only | Phase 3 (PR check-runs CI pre-filter) |
+| **Commit statuses** (`statuses`) | Read-only | Phase 3 (PR legacy commit status CI pre-filter) |
 
 - **Metadata** (`metadata: read`) is added automatically by GitHub.
+- Even though the App enables **Pull requests: Read and write** for user-to-server review submission, the bot's own installation token request explicitly downgrades `permissions` to read-only (`issues`, `pull_requests`, `checks`, `statuses`).
+- Leave **Expire user authorization tokens** enabled (default on GitHub Apps); `hack_bot` stores the encrypted refresh token and renews access tokens automatically via a D1 lease.
 
 ## 2. Generate a Private Key
 

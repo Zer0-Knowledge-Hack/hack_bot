@@ -11,6 +11,7 @@ import type {
   Clock,
   GithubReviewerResolver,
   Logger,
+  PrTriageVerdictRepo,
   ReviewNotificationRepo,
 } from "../ports";
 
@@ -22,6 +23,7 @@ export interface NotifyPendingReviewsDeps {
   githubReviewerResolver: GithubReviewerResolver;
   chatPublisher: ChatPublisher;
   clock: Clock;
+  prTriageVerdictRepo?: PrTriageVerdictRepo;
 }
 
 export type NotifyPendingReviewsResult =
@@ -110,7 +112,9 @@ export async function notifyPendingReviews(
       url: event.url,
     });
     try {
-      await deps.chatPublisher.post(telegramUserId, null, text);
+      await deps.chatPublisher.post(telegramUserId, null, text, {
+        analyzePr: { repo: event.repo, prNumber: event.number },
+      });
     } catch (err) {
       if (err instanceof PublishFailedError) {
         return { kind: "send-failed", failureClass: err.failureClass };
@@ -137,6 +141,14 @@ export async function notifyPendingReviews(
       now,
       { prTitle: event.title, prUrl: event.url },
     );
+    if (deps.prTriageVerdictRepo) {
+      await deps.prTriageVerdictRepo.voidActiveForPr(
+        teamId,
+        event.repo,
+        event.number,
+        now,
+      );
+    }
     return { kind: "updated" };
   }
 
@@ -194,7 +206,9 @@ export async function notifyPendingReviews(
         url: event.url || row.prUrl,
       });
       try {
-        await deps.chatPublisher.post(telegramUserId, null, text);
+        await deps.chatPublisher.post(telegramUserId, null, text, {
+          analyzePr: { repo: event.repo, prNumber: event.number },
+        });
         await deps.reviewNotificationRepo.markNotified(
           teamId,
           event.repo,

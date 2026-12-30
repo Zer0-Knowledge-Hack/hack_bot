@@ -14,6 +14,12 @@ import type {
   FeedbackNote,
   FeedbackStatus,
   PendingReviewNotification,
+  PrTriageJobMessage,
+  PrTriageMetadata,
+  PrTriageVerdict,
+  RepoTriageRules,
+  TeamTriageBaseline,
+  UserTriageMemory,
 } from "./entities";
 import type { RepoFullName } from "./github";
 import type { MemberId, MembershipId, TeamId } from "./ids";
@@ -501,6 +507,14 @@ export interface PostOptions {
   nlConfirmId?: string;
   // Disambiguation buttons: `nl:p:<id>:<index>` (≤64 bytes with UUID id).
   nlPick?: { confirmId: string; labels: string[] };
+  // Phase 3: attaches "Analizar PR" button to Phase 2 DM review notifications.
+  analyzePr?: { repo: RepoFullName; prNumber: number };
+  // Phase 3: attaches verdict action buttons (Approve / Request changes / Edit / Cancel).
+  triageVerdict?: {
+    verdictId: string;
+    verdict: "approve" | "request_changes" | "review_locally";
+    edited?: boolean;
+  };
 }
 
 // design.md "Interfaces / Contracts". `post` returns the new message id
@@ -778,4 +792,205 @@ export interface DigestSettingsRepo {
     utcDay: string,
     now: number,
   ): Promise<boolean>;
+}
+
+// --- Phase 3: On-Demand PR Triage, Per-User Workers AI, Memory & User-Signed Reviews ---
+
+export interface UserAiCredentials {
+  accountId: string;
+  apiToken: string;
+}
+
+export interface UserAiConnectionRepo {
+  getCredentials(telegramUserId: number): Promise<UserAiCredentials | null>;
+  saveCredentials(
+    telegramUserId: number,
+    credentials: UserAiCredentials,
+    now: number,
+  ): Promise<void>;
+  deleteCredentials(telegramUserId: number): Promise<void>;
+  hasConnection(telegramUserId: number): Promise<boolean>;
+}
+
+export interface UserAiConnectTokenRepo {
+  create(
+    telegramUserId: number,
+    tokenHash: string,
+    expiresAt: number,
+    now: number,
+  ): Promise<void>;
+  // Read-only check for GET /ai/connect?token=... (does NOT consume the token).
+  isValid(tokenHash: string, now: number): Promise<boolean>;
+  // Atomic single-use consumption for POST /ai/connect. Returns telegramUserId or null.
+  consume(tokenHash: string, now: number): Promise<number | null>;
+  deleteForUser(telegramUserId: number): Promise<void>;
+}
+
+export interface TriageMemoryRepo {
+  getUserMemory(telegramUserId: number): Promise<UserTriageMemory | null>;
+  saveUserMemory(
+    telegramUserId: number,
+    memory: { preferences: string; criteria: string; skillMd: string },
+    now: number,
+  ): Promise<void>;
+  clearUserMemory(telegramUserId: number): Promise<void>;
+  getTeamBaseline(teamId: TeamId): Promise<TeamTriageBaseline | null>;
+  saveTeamBaseline(teamId: TeamId, criteria: string, now: number): Promise<void>;
+  getRepoRules(teamId: TeamId, repo: RepoFullName): Promise<RepoTriageRules | null>;
+  saveRepoRules(
+    teamId: TeamId,
+    repo: RepoFullName,
+    extraSensitivePaths: readonly string[],
+    now: number,
+  ): Promise<void>;
+}
+
+export interface UserGithubConnection {
+  telegramUserId: number;
+  githubLogin: string;
+  accessToken: string;
+  refreshToken?: string | null;
+  expiresAt?: number | null;
+  version?: string;
+  updatedAt: number;
+}
+
+export interface UserGithubTokenMeta {
+  refreshToken?: string | null;
+  expiresAt?: number | null;
+}
+
+export interface UserGithubOAuthRepo {
+  getConnection(telegramUserId: number): Promise<UserGithubConnection | null>;
+  saveConnection(
+    telegramUserId: number,
+    githubLogin: string,
+    accessToken: string,
+    now: number,
+    tokenMeta?: UserGithubTokenMeta,
+  ): Promise<void>;
+  claimRefresh?(
+    telegramUserId: number,
+    version: string,
+    now: number,
+    until: number,
+  ): Promise<boolean>;
+  releaseRefresh?(telegramUserId: number, version: string): Promise<void>;
+  rotateConnection?(
+    telegramUserId: number,
+    version: string,
+    accessToken: string,
+    now: number,
+    tokenMeta?: UserGithubTokenMeta,
+  ): Promise<boolean>;
+  removeConnectionVersion?(telegramUserId: number, version: string): Promise<void>;
+  deleteConnection(telegramUserId: number): Promise<void>;
+  startState(
+    telegramUserId: number,
+    stateHash: string,
+    expiresAt: number,
+  ): Promise<void>;
+  takeState(stateHash: string, now: number): Promise<number | null>;
+  awaitCode(
+    telegramUserId: number,
+    codeHash: string,
+    githubLogin: string,
+    accessToken: string,
+    expiresAt: number,
+    tokenMeta?: UserGithubTokenMeta,
+  ): Promise<boolean>;
+  takeCode(
+    telegramUserId: number,
+    codeHash: string,
+    now: number,
+  ): Promise<{
+    githubLogin: string;
+    accessToken: string;
+    refreshToken?: string | null;
+    expiresAt?: number | null;
+  } | null>;
+  removeState(telegramUserId: number): Promise<void>;
+}
+
+export interface PrTriageVerdictRepo {
+  create(verdict: PrTriageVerdict): Promise<void>;
+  findById(id: string): Promise<PrTriageVerdict | null>;
+  findPendingEditForUser(
+    telegramUserId: number,
+    now: number,
+  ): Promise<PrTriageVerdict | null>;
+  voidActiveForPr(
+    teamId: TeamId,
+    repo: RepoFullName,
+    prNumber: number,
+    now: number,
+  ): Promise<number>;
+  markVoided(id: string, now: number): Promise<void>;
+  claimSubmitting(
+    id: string,
+    telegramUserId: number,
+    now: number,
+  ): Promise<boolean>;
+  releaseSubmitting(
+    id: string,
+    telegramUserId: number,
+    now: number,
+  ): Promise<void>;
+  markPendingEdit(
+    id: string,
+    telegramUserId: number,
+    pending: boolean,
+    now: number,
+  ): Promise<boolean>;
+  clearPendingEditForUser(
+    telegramUserId: number,
+    now: number,
+  ): Promise<boolean>;
+  updateDraftComment(
+    id: string,
+    telegramUserId: number,
+    draftedComment: string,
+    now: number,
+  ): Promise<boolean>;
+  markSubmitted(
+    id: string,
+    telegramUserId: number,
+    now: number,
+  ): Promise<boolean>;
+  setDmMessageId(id: string, dmMessageId: number): Promise<void>;
+}
+
+export interface PrTriageQueue {
+  enqueue(message: PrTriageJobMessage): Promise<void>;
+}
+
+export interface PerUserWorkersAiClient {
+  runChat(
+    credentials: UserAiCredentials,
+    modelId: string,
+    messages: ReadonlyArray<{ role: "system" | "user"; content: string }>,
+    signal: AbortSignal,
+  ): Promise<string>;
+}
+
+export interface GithubPrReader {
+  getPullRequest(repo: RepoFullName, prNumber: number): Promise<PrTriageMetadata>;
+}
+
+export interface GithubUserReviewClient {
+  getPullRequestHeadSha(
+    accessToken: string,
+    repo: RepoFullName,
+    prNumber: number,
+  ): Promise<string>;
+  submitReview(
+    accessToken: string,
+    input: {
+      repo: RepoFullName;
+      prNumber: number;
+      commitId: string;
+      event: "APPROVE" | "REQUEST_CHANGES";
+      body: string;
+    },
+  ): Promise<void>;
 }

@@ -36,17 +36,22 @@ Adapters (src/adapters/)
 | `POST /github/webhook` | GitHub Org/Repo Webhook | Verifies `X-Hub-Signature-256` HMAC, maps allowlisted `pull_request`, `pull_request_review`, and `issues` events, tracks per-member PR review requests (with immediate reviewer DMs), and routes topic alerts to linked Telegram forum topics. |
 | `GET /clickup/callback` | Browser | Spends the link's single-use `state`, exchanges the authorization code and shows a confirmation code. |
 | `POST /clickup/webhook` | ClickUp Webhook | Picks the webhook by `webhook_id`, verifies `X-Signature` (HMAC-SHA256 of the raw body) with its secret, and posts task notices to the configured topic. |
-| `queue()` | `hackathon-analysis` Queue | Consumes queued hackathon URL analysis jobs (`max_batch_size: 1`, `max_concurrency: 1`, `max_retries: 5`) with D1 lease/quota management. |
+| `GET/POST /ai/connect` | Browser | One-time HTTPS onboarding form for per-user Cloudflare Workers AI credentials (Account ID + API token travel in POST body only, token in URL fragment, stored AES-GCM+AAD encrypted in D1). |
+| `GET /github/callback` | Browser | Completes per-user GitHub OAuth flow and shows a one-time confirmation code for `/github confirm`. |
+| `queue()` | `hackathon-analysis` & `pr-triage` Queues | Consumes queued hackathon URL analysis jobs (`max_batch_size: 1`, `max_concurrency: 1`, `max_retries: 5`) and on-demand PR triage jobs (`pr-triage`, per-user Workers AI only, never `env.AI`). |
 | `scheduled()` | Hourly UTC Cron (`0 * * * *`) | Runs `runDailyDigest` (for teams whose configured `hour_utc` matches the current UTC hour, enforcing per-user opt-out and once-per-UTC-day delivery idempotency) and 24h stale PR review reminders (`remindStaleReviews`) independently. |
 
 ## Cloudflare Bindings (`wrangler.jsonc` & `src/env.ts`)
 
 | Binding | Type | Role |
 |---------|------|------|
-| `DB` | D1 Database (`hack-bot-db`) | Stores teams, memberships, encrypted profiles, repo/hackathon topic links, analysis jobs, NL confirmations, and feedback notes. |
-| `AI` | Workers AI | Runs LLM intent classification, hackathon extraction, feedback synthesis, and Whisper speech-to-text for voice notes. |
+| `DB` | D1 Database (`hack-bot-db`) | Stores teams, memberships, encrypted profiles, repo/hackathon topic links, analysis jobs, NL confirmations, feedback notes, and PR triage credentials/memory/verdicts. |
+| `AI` | Workers AI | Runs LLM intent classification, hackathon extraction, feedback synthesis, and Whisper speech-to-text for voice notes (never used for per-user PR triage). |
 | `BROWSER` | Browser Rendering | Renders JS-heavy hackathon pages when static fetch is insufficient. |
 | `HACKATHON_QUEUE` | Queue | Decouples `/hackathon <url>` requests from long-running fetch/LLM extraction jobs. |
+| `PR_TRIAGE_QUEUE` | Queue | Dedicated `pr-triage` queue for on-demand PR triage triggered from DM review notifications (create once with `npx wrangler queues create pr-triage`). |
+
+Additional Worker secrets for Phase 3 user-signed GitHub reviews: `GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET` (GitHub App user-to-server OAuth, no broad `repo` scope).
 
 ## Security & PII Model
 
@@ -73,6 +78,7 @@ SQL migrations live in `migrations/` and are applied sequentially:
 13. `0013_clickup_follows.sql` — `clickup_follows`, per-team ClickUp folder/list/event notification selection.
 14. `0014_digest_settings.sql` — `team_digest_settings`, `user_digest_preferences`, and `digest_deliveries` for daily DM digests.
 15. `0015_github_review_notifications.sql` — `github_review_notifications`, tracking pending PR review requests, `head_sha`, draft state, and 24h stale-reminder cooldowns.
+16. `0016_user_ai_and_memory.sql` — encrypted per-user Workers AI credentials (`user_ai_connections`), one-time onboarding tokens (`user_ai_connect_tokens`), explicit user memory/skills (`user_triage_memory`), team baseline (`team_triage_baseline`), per-repo sensitive paths (`repo_triage_rules`), encrypted per-user GitHub OAuth (`user_github_oauth_connections`, `user_github_oauth_states`), and SHA-bound PR triage verdicts (`pr_triage_verdicts`).
 
 ## ClickUp
 

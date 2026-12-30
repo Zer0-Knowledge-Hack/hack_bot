@@ -1,4 +1,4 @@
-import type { AnalysisJobMessage } from "./domain/entities";
+import type { AnalysisJobMessage, PrTriageJobMessage } from "./domain/entities";
 
 // Worker bindings/secrets (wrangler.jsonc `d1_databases`, `ai`, `browser`,
 // `queues.producers` and `vars`, and secrets set via `wrangler secret put` /
@@ -27,6 +27,8 @@ export interface Env {
   BROWSER: BrowserRun;
   // Producer side of the `hackathon-analysis` queue (`/hackathon <url>`).
   HACKATHON_QUEUE: Queue<AnalysisJobMessage>;
+  // Producer side of the dedicated `pr-triage` queue (on-demand PR triage).
+  PR_TRIAGE_QUEUE?: Queue<PrTriageJobMessage>;
   // Workers AI catalog IDs for the primary and fallback extraction models
   // (validated by the extractor; empty means "not configured").
   HACKATHON_MODEL_PRIMARY: string;
@@ -45,4 +47,8 @@ export interface Env {
   GITHUB_APP_ID?: string;
   GITHUB_APP_PRIVATE_KEY?: string;
   GITHUB_APP_INSTALLATION_ID?: string;
+  // Per-user GitHub OAuth app credentials for user-signed PR review submission.
+  // Blank/unset disables user-signed review submission gracefully.
+  GITHUB_OAUTH_CLIENT_ID?: string;
+  GITHUB_OAUTH_CLIENT_SECRET?: string;
 }
