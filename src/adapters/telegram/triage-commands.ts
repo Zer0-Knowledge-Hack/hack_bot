@@ -652,6 +652,9 @@ export function registerTriageCommands(bot: Bot, deps: TriageCommandDeps): void 
             userGithubOAuthRepo: deps.userGithubOAuthRepo,
             githubUserReviewClient: deps.githubUserReviewClient,
             clock: deps.clock,
+            getValidAccessToken: deps.userGithubAccounts
+              ? (uid) => deps.userGithubAccounts!.getValidAccessToken(uid)
+              : undefined,
           },
         );
         if (messageId !== undefined) {

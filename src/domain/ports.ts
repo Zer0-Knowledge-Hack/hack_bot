@@ -849,7 +849,15 @@ export interface UserGithubConnection {
   telegramUserId: number;
   githubLogin: string;
   accessToken: string;
+  refreshToken?: string | null;
+  expiresAt?: number | null;
+  version?: string;
   updatedAt: number;
+}
+
+export interface UserGithubTokenMeta {
+  refreshToken?: string | null;
+  expiresAt?: number | null;
 }
 
 export interface UserGithubOAuthRepo {
@@ -859,7 +867,23 @@ export interface UserGithubOAuthRepo {
     githubLogin: string,
     accessToken: string,
     now: number,
+    tokenMeta?: UserGithubTokenMeta,
   ): Promise<void>;
+  claimRefresh?(
+    telegramUserId: number,
+    version: string,
+    now: number,
+    until: number,
+  ): Promise<boolean>;
+  releaseRefresh?(telegramUserId: number, version: string): Promise<void>;
+  rotateConnection?(
+    telegramUserId: number,
+    version: string,
+    accessToken: string,
+    now: number,
+    tokenMeta?: UserGithubTokenMeta,
+  ): Promise<boolean>;
+  removeConnectionVersion?(telegramUserId: number, version: string): Promise<void>;
   deleteConnection(telegramUserId: number): Promise<void>;
   startState(
     telegramUserId: number,
@@ -873,12 +897,18 @@ export interface UserGithubOAuthRepo {
     githubLogin: string,
     accessToken: string,
     expiresAt: number,
+    tokenMeta?: UserGithubTokenMeta,
   ): Promise<boolean>;
   takeCode(
     telegramUserId: number,
     codeHash: string,
     now: number,
-  ): Promise<{ githubLogin: string; accessToken: string } | null>;
+  ): Promise<{
+    githubLogin: string;
+    accessToken: string;
+    refreshToken?: string | null;
+    expiresAt?: number | null;
+  } | null>;
   removeState(telegramUserId: number): Promise<void>;
 }
 

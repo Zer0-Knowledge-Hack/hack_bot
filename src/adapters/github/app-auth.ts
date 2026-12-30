@@ -178,6 +178,15 @@ export function createGithubAppAuth(
     return cachedKey;
   }
 
+// Explicitly downgraded to read-only even when the GitHub App itself grants
+// `pull_requests: write` for user-to-server review submissions (Phase 3).
+const INSTALLATION_READ_ONLY_PERMISSIONS = {
+  issues: "read",
+  pull_requests: "read",
+  checks: "read",
+  statuses: "read",
+} as const;
+
   async function requestInstallationToken(): Promise<string> {
     const key = await getKey();
     const nowMs = deps.clock.now();
@@ -193,9 +202,11 @@ export function createGithubAppAuth(
           headers: {
             Authorization: `Bearer ${jwt}`,
             Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
             "X-GitHub-Api-Version": API_VERSION,
             "User-Agent": USER_AGENT,
           },
+          body: JSON.stringify({ permissions: INSTALLATION_READ_ONLY_PERMISSIONS }),
         },
       );
     } catch {

@@ -22,6 +22,8 @@ interface ConnectionRow {
   github_login: string;
   tokens: ArrayBuffer;
   key_version: number;
+  expires_at: number | null;
+  version: string;
   updated_at: number;
 }
 
@@ -39,7 +41,7 @@ export function createD1UserGithubOAuthRepo(
     async getConnection(telegramUserId: number): Promise<UserGithubConnection | null> {
       const row = await db
         .prepare(
-          "SELECT telegram_user_id, github_login, tokens, key_version, updated_at FROM user_github_oauth_connections WHERE telegram_user_id = ?",
+          "SELECT telegram_user_id, github_login, tokens, key_version, expires_at, version, updated_at FROM user_github_oauth_connections WHERE telegram_user_id = ?",
         )
         .bind(telegramUserId)
         .first<ConnectionRow>();
@@ -53,14 +55,29 @@ export function createD1UserGithubOAuthRepo(
           row.key_version,
           githubOAuthTokensAad(telegramUserId),
         );
-        const parsed = JSON.parse(plain) as { accessToken?: unknown };
+        const parsed = JSON.parse(plain) as {
+          accessToken?: unknown;
+          refreshToken?: unknown;
+          expiresAt?: unknown;
+        };
         if (typeof parsed.accessToken !== "string" || !parsed.accessToken.trim()) {
           return null;
         }
+        const refreshToken =
+          typeof parsed.refreshToken === "string" && parsed.refreshToken.trim()
+            ? parsed.refreshToken
+            : null;
+        const expiresAt =
+          typeof parsed.expiresAt === "number" && Number.isFinite(parsed.expiresAt)
+            ? parsed.expiresAt
+            : row.expires_at;
         return {
           telegramUserId: row.telegram_user_id,
           githubLogin: row.github_login,
           accessToken: parsed.accessToken,
+          refreshToken,
+          expiresAt,
+          version: row.version,
           updatedAt: row.updated_at,
         };
       } catch (err) {
@@ -74,24 +91,107 @@ export function createD1UserGithubOAuthRepo(
       githubLogin: string,
       accessToken: string,
       now: number,
+      tokenMeta?: { refreshToken?: string | null; expiresAt?: number | null },
     ): Promise<void> {
       const normalizedLogin = githubLogin.trim().toLowerCase();
+      const refreshToken = tokenMeta?.refreshToken ?? null;
+      const expiresAt = tokenMeta?.expiresAt ?? null;
       const { value, keyVersion } = await cipher.encrypt(
-        JSON.stringify({ accessToken }),
+        JSON.stringify({ accessToken, refreshToken, expiresAt }),
         githubOAuthTokensAad(telegramUserId),
       );
       await db
         .prepare(
           `INSERT INTO user_github_oauth_connections
-             (telegram_user_id, github_login, tokens, key_version, updated_at)
-           VALUES (?, ?, ?, ?, ?)
+             (telegram_user_id, github_login, tokens, key_version, expires_at, version, refresh_lease_until, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?)
            ON CONFLICT(telegram_user_id) DO UPDATE SET
              github_login = excluded.github_login,
              tokens = excluded.tokens,
              key_version = excluded.key_version,
+             expires_at = excluded.expires_at,
+             version = excluded.version,
+             refresh_lease_until = 0,
              updated_at = excluded.updated_at`,
         )
-        .bind(telegramUserId, normalizedLogin, toBlob(value), keyVersion, now)
+        .bind(
+          telegramUserId,
+          normalizedLogin,
+          toBlob(value),
+          keyVersion,
+          expiresAt,
+          crypto.randomUUID(),
+          now,
+        )
+        .run();
+    },
+
+    async claimRefresh(
+      telegramUserId: number,
+      version: string,
+      now: number,
+      until: number,
+    ): Promise<boolean> {
+      const res = await db
+        .prepare(
+          `UPDATE user_github_oauth_connections
+           SET refresh_lease_until = ?
+           WHERE telegram_user_id = ? AND version = ? AND refresh_lease_until <= ?`,
+        )
+        .bind(until, telegramUserId, version, now)
+        .run();
+      return res.meta.changes === 1;
+    },
+
+    async releaseRefresh(telegramUserId: number, version: string): Promise<void> {
+      await db
+        .prepare(
+          `UPDATE user_github_oauth_connections
+           SET refresh_lease_until = 0
+           WHERE telegram_user_id = ? AND version = ?`,
+        )
+        .bind(telegramUserId, version)
+        .run();
+    },
+
+    async rotateConnection(
+      telegramUserId: number,
+      version: string,
+      accessToken: string,
+      now: number,
+      tokenMeta?: { refreshToken?: string | null; expiresAt?: number | null },
+    ): Promise<boolean> {
+      const refreshToken = tokenMeta?.refreshToken ?? null;
+      const expiresAt = tokenMeta?.expiresAt ?? null;
+      const { value, keyVersion } = await cipher.encrypt(
+        JSON.stringify({ accessToken, refreshToken, expiresAt }),
+        githubOAuthTokensAad(telegramUserId),
+      );
+      const res = await db
+        .prepare(
+          `UPDATE user_github_oauth_connections
+           SET tokens = ?, key_version = ?, expires_at = ?, version = ?, refresh_lease_until = 0, updated_at = ?
+           WHERE telegram_user_id = ? AND version = ?`,
+        )
+        .bind(
+          toBlob(value),
+          keyVersion,
+          expiresAt,
+          crypto.randomUUID(),
+          now,
+          telegramUserId,
+          version,
+        )
+        .run();
+      return res.meta.changes === 1;
+    },
+
+    async removeConnectionVersion(telegramUserId: number, version: string): Promise<void> {
+      await db
+        .prepare(
+          "DELETE FROM user_github_oauth_connections WHERE telegram_user_id = ? AND version = ?",
+        )
+        .bind(telegramUserId, version)
         .run();
     },
 
@@ -136,9 +236,15 @@ export function createD1UserGithubOAuthRepo(
       githubLogin: string,
       accessToken: string,
       expiresAt: number,
+      tokenMeta?: { refreshToken?: string | null; expiresAt?: number | null },
     ): Promise<boolean> {
       const { value, keyVersion } = await cipher.encrypt(
-        JSON.stringify({ githubLogin: githubLogin.toLowerCase(), accessToken }),
+        JSON.stringify({
+          githubLogin: githubLogin.toLowerCase(),
+          accessToken,
+          refreshToken: tokenMeta?.refreshToken ?? null,
+          expiresAt: tokenMeta?.expiresAt ?? null,
+        }),
         githubOAuthStateAad(telegramUserId),
       );
       const res = await db
@@ -156,7 +262,12 @@ export function createD1UserGithubOAuthRepo(
       telegramUserId: number,
       codeHash: string,
       now: number,
-    ): Promise<{ githubLogin: string; accessToken: string } | null> {
+    ): Promise<{
+      githubLogin: string;
+      accessToken: string;
+      refreshToken?: string | null;
+      expiresAt?: number | null;
+    } | null> {
       const row = await db
         .prepare(
           `DELETE FROM user_github_oauth_states
@@ -177,6 +288,8 @@ export function createD1UserGithubOAuthRepo(
         const parsed = JSON.parse(plain) as {
           githubLogin?: unknown;
           accessToken?: unknown;
+          refreshToken?: unknown;
+          expiresAt?: unknown;
         };
         if (
           typeof parsed.githubLogin !== "string" ||
@@ -187,6 +300,14 @@ export function createD1UserGithubOAuthRepo(
         return {
           githubLogin: parsed.githubLogin,
           accessToken: parsed.accessToken,
+          refreshToken:
+            typeof parsed.refreshToken === "string" && parsed.refreshToken.trim()
+              ? parsed.refreshToken
+              : null,
+          expiresAt:
+            typeof parsed.expiresAt === "number" && Number.isFinite(parsed.expiresAt)
+              ? parsed.expiresAt
+              : null,
         };
       } catch (err) {
         if (err instanceof FieldUnreadableError) return null;

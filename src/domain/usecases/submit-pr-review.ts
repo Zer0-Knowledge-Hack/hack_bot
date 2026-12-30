@@ -37,6 +37,9 @@ export interface SubmitPrReviewDeps {
   userGithubOAuthRepo: UserGithubOAuthRepo;
   githubUserReviewClient: GithubUserReviewClient;
   clock: Clock;
+  getValidAccessToken?: (
+    telegramUserId: number,
+  ) => Promise<{ githubLogin: string; accessToken: string } | null>;
 }
 
 export interface SubmitPrReviewResult {
@@ -86,8 +89,10 @@ export async function submitPrReview(
     throw new VerdictStaleError("Verdict has expired", "expired");
   }
 
-  // Verified per-user GitHub OAuth connection ONLY.
-  const connection = await deps.userGithubOAuthRepo.getConnection(input.telegramUserId);
+  // Verified per-user GitHub OAuth connection ONLY (refreshes expiring tokens when wired).
+  const connection = deps.getValidAccessToken
+    ? await deps.getValidAccessToken(input.telegramUserId)
+    : await deps.userGithubOAuthRepo.getConnection(input.telegramUserId);
   if (!connection) {
     throw new UserGithubNotConnectedError();
   }

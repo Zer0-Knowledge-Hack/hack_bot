@@ -54,6 +54,9 @@ CREATE TABLE user_github_oauth_connections (
   github_login TEXT NOT NULL CHECK (github_login = lower(github_login)),
   tokens BLOB NOT NULL,
   key_version INTEGER NOT NULL,
+  expires_at INTEGER,
+  version TEXT NOT NULL DEFAULT '',
+  refresh_lease_until INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
 

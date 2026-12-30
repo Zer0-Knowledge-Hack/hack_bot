@@ -120,6 +120,15 @@ describe("github app-auth", () => {
       expect(init?.method).toBe("POST");
       const headers = init?.headers as Record<string, string>;
       expect(headers.Authorization).toMatch(/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+      expect(headers["Content-Type"]).toBe("application/json");
+      expect(JSON.parse(String(init?.body))).toEqual({
+        permissions: {
+          issues: "read",
+          pull_requests: "read",
+          checks: "read",
+          statuses: "read",
+        },
+      });
 
       const expiresAt = new Date(nowMs + 3600_000).toISOString();
       return new Response(

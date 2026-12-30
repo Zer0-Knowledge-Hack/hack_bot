@@ -20,7 +20,23 @@ const USER_AGENT = "hack-bot";
 const API_VERSION = "2022-11-28";
 const REQUEST_TIMEOUT_MS = 10_000;
 const OAUTH_TTL_MS = 10 * 60_000;
+const EXPIRY_MARGIN_MS = 60_000;
+// Longer than the token request timeout so a live refresh is never overtaken.
+const REFRESH_LEASE_MS = 30_000;
+const REFRESH_WAIT_MS = 200;
+const REFRESH_MAX_WAITS = 60;
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+interface ExchangedGithubToken {
+  accessToken: string;
+  refreshToken: string | null;
+  expiresAt: number | null;
+}
+
+type RefreshGithubTokenResult =
+  | { kind: "ok"; token: ExchangedGithubToken }
+  | { kind: "invalid" }
+  | { kind: "transient" };
 
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -50,6 +66,7 @@ export interface GithubUserOAuthOptions {
   repo: UserGithubOAuthRepo;
   clock: Clock;
   fetch: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
   oauthBaseUrl?: string;
   apiBaseUrl?: string;
 }
@@ -60,6 +77,9 @@ export interface GithubUserAccounts {
   confirm(telegramUserId: number, code: string): Promise<{ githubLogin: string }>;
   disconnect(telegramUserId: number): Promise<void>;
   getConnectedLogin(telegramUserId: number): Promise<string | null>;
+  getValidAccessToken(
+    telegramUserId: number,
+  ): Promise<{ githubLogin: string; accessToken: string } | null>;
 }
 
 export function createGithubUserAccounts(
@@ -67,8 +87,37 @@ export function createGithubUserAccounts(
 ): GithubUserAccounts {
   const oauthBase = (options.oauthBaseUrl ?? DEFAULT_OAUTH_BASE).replace(/\/+$/, "");
   const apiBase = (options.apiBaseUrl ?? DEFAULT_API_BASE).replace(/\/+$/, "");
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
-  async function exchangeCode(code: string): Promise<string | null> {
+  function parseTokenPayload(body: unknown, nowMs: number): ExchangedGithubToken | null {
+    if (body === null || typeof body !== "object") return null;
+    const raw = body as {
+      access_token?: unknown;
+      refresh_token?: unknown;
+      expires_in?: unknown;
+    };
+    const accessToken =
+      typeof raw.access_token === "string" && raw.access_token.trim()
+        ? raw.access_token.trim()
+        : null;
+    if (!accessToken) return null;
+    const refreshToken =
+      typeof raw.refresh_token === "string" && raw.refresh_token.trim()
+        ? raw.refresh_token.trim()
+        : null;
+    const expiresInSec =
+      typeof raw.expires_in === "number" && Number.isFinite(raw.expires_in) && raw.expires_in > 0
+        ? raw.expires_in
+        : null;
+    return {
+      accessToken,
+      refreshToken,
+      expiresAt: expiresInSec !== null ? nowMs + expiresInSec * 1000 : null,
+    };
+  }
+
+  async function exchangeCode(code: string): Promise<ExchangedGithubToken | null> {
     let response: Response;
     try {
       response = await options.fetch(`${oauthBase}/access_token`, {
@@ -91,13 +140,54 @@ export function createGithubUserAccounts(
     }
     if (!response.ok) return null;
     try {
-      const body = (await response.json()) as { access_token?: unknown };
-      return typeof body.access_token === "string" && body.access_token.trim()
-        ? body.access_token.trim()
-        : null;
+      return parseTokenPayload(await response.json(), options.clock.now());
     } catch {
       return null;
     }
+  }
+
+  async function refreshAccessToken(refreshToken: string): Promise<RefreshGithubTokenResult> {
+    let response: Response;
+    try {
+      response = await options.fetch(`${oauthBase}/access_token`, {
+        method: "POST",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "User-Agent": USER_AGENT,
+        },
+        body: JSON.stringify({
+          client_id: options.clientId,
+          client_secret: options.clientSecret,
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+        }),
+      });
+    } catch {
+      return { kind: "transient" };
+    }
+    if (response.status === 400 || response.status === 401) {
+      return { kind: "invalid" };
+    }
+    if (!response.ok) {
+      return { kind: "transient" };
+    }
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      return { kind: "transient" };
+    }
+    if (body !== null && typeof body === "object" && "error" in body) {
+      const errCode = (body as { error?: unknown }).error;
+      if (errCode === "bad_refresh_token" || errCode === "incorrect_client_credentials") {
+        return { kind: "invalid" };
+      }
+      return { kind: "transient" };
+    }
+    const parsed = parseTokenPayload(body, options.clock.now());
+    return parsed ? { kind: "ok", token: parsed } : { kind: "transient" };
   }
 
   async function fetchAuthenticatedLogin(accessToken: string): Promise<string | null> {
@@ -154,11 +244,11 @@ export function createGithubUserAccounts(
       const telegramUserId = await options.repo.takeState(await sha256Hex(state), now);
       if (telegramUserId === null) return null;
 
-      const accessToken = await exchangeCode(oauthCode);
-      if (!accessToken) return null;
+      const exchanged = await exchangeCode(oauthCode);
+      if (!exchanged) return null;
 
       // Always verify GitHub login from the OAuth token itself; never trust plaintext profiles.
-      const githubLogin = await fetchAuthenticatedLogin(accessToken);
+      const githubLogin = await fetchAuthenticatedLogin(exchanged.accessToken);
       if (!githubLogin) return null;
 
       const code = confirmationCode();
@@ -166,8 +256,12 @@ export function createGithubUserAccounts(
         telegramUserId,
         await sha256Hex(code),
         githubLogin,
-        accessToken,
+        exchanged.accessToken,
         now + OAUTH_TTL_MS,
+        {
+          refreshToken: exchanged.refreshToken,
+          expiresAt: exchanged.expiresAt,
+        },
       );
       return kept ? { code } : null;
     },
@@ -187,6 +281,10 @@ export function createGithubUserAccounts(
         pending.githubLogin,
         pending.accessToken,
         options.clock.now(),
+        {
+          refreshToken: pending.refreshToken ?? null,
+          expiresAt: pending.expiresAt ?? null,
+        },
       );
       return { githubLogin: pending.githubLogin };
     },
@@ -218,6 +316,77 @@ export function createGithubUserAccounts(
     async getConnectedLogin(telegramUserId: number): Promise<string | null> {
       const conn = await options.repo.getConnection(telegramUserId);
       return conn ? conn.githubLogin : null;
+    },
+
+    async getValidAccessToken(
+      telegramUserId: number,
+    ): Promise<{ githubLogin: string; accessToken: string } | null> {
+      for (let waits = 0; waits < REFRESH_MAX_WAITS; ) {
+        const conn = await options.repo.getConnection(telegramUserId);
+        if (!conn) return null;
+        const now = options.clock.now();
+        const expiresAt = conn.expiresAt ?? null;
+        const needsRefresh = expiresAt !== null && expiresAt - EXPIRY_MARGIN_MS <= now;
+        if (!needsRefresh) {
+          return { githubLogin: conn.githubLogin, accessToken: conn.accessToken };
+        }
+        if (
+          !conn.refreshToken ||
+          !conn.version ||
+          !options.repo.claimRefresh ||
+          !options.repo.releaseRefresh ||
+          !options.repo.rotateConnection
+        ) {
+          return null;
+        }
+        const claimed = await options.repo.claimRefresh(
+          telegramUserId,
+          conn.version,
+          now,
+          now + REFRESH_LEASE_MS,
+        );
+        if (!claimed) {
+          waits += 1;
+          await sleep(REFRESH_WAIT_MS);
+          continue;
+        }
+        try {
+          const refreshed = await refreshAccessToken(conn.refreshToken);
+          if (refreshed.kind === "invalid") {
+            if (options.repo.removeConnectionVersion) {
+              await options.repo.removeConnectionVersion(telegramUserId, conn.version);
+            } else {
+              await options.repo.deleteConnection(telegramUserId);
+            }
+            return null;
+          }
+          if (refreshed.kind === "transient") {
+            await options.repo.releaseRefresh(telegramUserId, conn.version);
+            throw new GithubUnavailableError("GitHub token refresh failed", "network");
+          }
+          const rotated = await options.repo.rotateConnection(
+            telegramUserId,
+            conn.version,
+            refreshed.token.accessToken,
+            options.clock.now(),
+            {
+              refreshToken: refreshed.token.refreshToken ?? conn.refreshToken,
+              expiresAt: refreshed.token.expiresAt,
+            },
+          );
+          if (rotated) {
+            return {
+              githubLogin: conn.githubLogin,
+              accessToken: refreshed.token.accessToken,
+            };
+          }
+          // Disconnected or replaced concurrently; re-read.
+        } catch (err) {
+          await options.repo.releaseRefresh(telegramUserId, conn.version).catch(() => {});
+          throw err;
+        }
+      }
+      throw new GithubUnavailableError("GitHub token refresh still in progress", "network");
     },
   };
 }
