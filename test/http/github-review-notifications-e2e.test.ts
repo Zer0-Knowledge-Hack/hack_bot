@@ -115,6 +115,8 @@ describe("GitHub PR review notifications — webhook + scheduled E2E", () => {
     expect(res1.status).toBe(200);
     const sends1 = calls.filter((c) => c.method === "sendMessage");
     expect(sends1).toHaveLength(2);
+    // The topic alert goes out before the DM, so a slow DM cannot hold it back.
+    expect(sends1.map((c) => (c.body as { chat_id: number }).chat_id)).toEqual([750_001, 950_001]);
     const topicMsg = sends1.find(
       (c) => (c.body as { chat_id: number }).chat_id === 750_001,
     );

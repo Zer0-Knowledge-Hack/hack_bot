@@ -65,6 +65,17 @@ The system MUST acknowledge with a 2xx response and drop, without producing an a
 - THEN the system MUST return a 2xx response
 - AND MUST NOT produce an alert
 
+### Requirement: Review Request DMs and Reminders
+
+The system MUST write the tracking state, then post the topic alert, then DM the reviewer. A DM that Telegram rejects MUST start the reminder cooldown. When the GitHub App is configured, the system MUST confirm that the pull request is open, ready and still requests the reviewer before reminding, and MUST skip the reminder if that lookup fails. Reminders MUST stop 14 days after the request. A redelivered `review_requested` within the cooldown MUST NOT send another DM.
+
+#### Scenario: Reviewer already reviewed without a review event
+
+- GIVEN a tracked review that GitHub no longer requests
+- WHEN the reminder run processes it
+- THEN the system MUST NOT send a DM
+- AND MUST mark it resolved
+
 ### Requirement: Infrastructure Failures Return 500
 
 After a valid signature, the system MUST return a 500 response when an unexpected infrastructure failure (e.g. a D1 error) prevents routing, and MUST log it by error name only. This leaves the delivery marked as failed in GitHub so an operator can redeliver it manually. A Telegram delivery failure (e.g. the linked topic was deleted) is NOT an infrastructure failure: it follows the delivery-failure requirement and still returns 2xx, because redelivering cannot fix it.

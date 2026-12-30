@@ -742,6 +742,18 @@ export interface GithubPendingSource {
   ): Promise<Map<string, GithubPendingItems>>;
 }
 
+export interface GithubReviewState {
+  open: boolean;
+  draft: boolean;
+  // Lowercase logins of the individuals whose review is still requested.
+  reviewers: string[];
+}
+
+// Read-only lookup of one pull request. Throws GithubUnavailableError.
+export interface GithubReviewStateSource {
+  getReviewState(repo: RepoFullName, prNumber: number): Promise<GithubReviewState>;
+}
+
 export interface TeamDigestSettings {
   teamId: TeamId;
   enabled: boolean;

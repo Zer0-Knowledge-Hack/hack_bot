@@ -27,8 +27,9 @@ import {
   type RunHackathonJobDeps,
 } from "./domain/usecases/run-hackathon-job";
 import {
-  notifyPendingReviews,
+  prepareReviewNotification,
   remindStaleReviews,
+  type DeliverReviewDms,
   type RemindStaleReviewsDeps,
 } from "./domain/usecases/notify-pending-reviews";
 import { runDailyDigest, type RunDailyDigestDeps } from "./domain/usecases/run-daily-digest";
@@ -264,6 +265,7 @@ app.post("/github/webhook", async (c) => {
   }
 
   let result: Awaited<ReturnType<typeof routeGithubEvent>>;
+  let deliverReviewDms: DeliverReviewDms | undefined;
   try {
     const routerDeps = buildGithubRouter(c.env);
     const shouldTrackReviews =
@@ -273,20 +275,11 @@ app.post("/github/webhook", async (c) => {
       ...(shouldTrackReviews
         ? {
             beforeTopicAlert: async (teamId) => {
-              const reviewResult = await notifyPendingReviews(
+              deliverReviewDms = await prepareReviewNotification(
                 teamId,
                 event,
                 buildGithubReviewNotifier(c.env),
               );
-              if (reviewResult.kind === "send-failed") {
-                logger.log({
-                  event: "github-review-dm",
-                  teamId,
-                  outcome: "error",
-                  errorCode: "PublishFailed",
-                  reason: reviewResult.failureClass,
-                });
-              }
             },
           }
         : {}),
@@ -323,6 +316,30 @@ app.post("/github/webhook", async (c) => {
       errorCode: "AlertSendFailed",
       reason: result.failureClass,
     });
+  }
+
+  // After the topic alert. A failure here must not fail the delivery, since a
+  // redelivery would repeat the alert; the hourly reminder covers the DM.
+  if (deliverReviewDms) {
+    try {
+      const reviewResult = await deliverReviewDms();
+      if (reviewResult.kind === "send-failed") {
+        logger.log({
+          event: "github-review-dm",
+          teamId: result.teamId,
+          outcome: "error",
+          errorCode: "PublishFailed",
+          reason: reviewResult.failureClass,
+        });
+      }
+    } catch (err) {
+      logger.log({
+        event: "github-review-dm",
+        teamId: result.teamId,
+        outcome: "error",
+        errorCode: err instanceof Error ? err.name : "UnknownError",
+      });
+    }
   }
 
   return c.text("ok", 200);

@@ -4,6 +4,8 @@ import type { GithubEvent } from "../../src/domain/github";
 import { asTeamId } from "../../src/domain/ids";
 import {
   notifyPendingReviews,
+  prepareReviewNotification,
+  STALE_REVIEW_MAX_AGE_MS,
   remindStaleReviews,
   STALE_REVIEW_COOLDOWN_MS,
   STALE_REVIEW_THRESHOLD_MS,
@@ -220,12 +222,12 @@ describe("notifyPendingReviews", () => {
     const deps = makeDeps();
     const failingDeps = {
       ...deps,
-      chatPublisher: fakeChatPublisher({ throws: true, failureClass: "rejected" }),
+      chatPublisher: fakeChatPublisher({ throws: true, failureClass: "rate-limited" }),
     };
 
     const result = await notifyPendingReviews(teamId, makePrEvent(), failingDeps);
 
-    expect(result).toEqual({ kind: "send-failed", failureClass: "rejected" });
+    expect(result).toEqual({ kind: "send-failed", failureClass: "rate-limited" });
     expect(deps.reviewNotificationRepo.rows[0]?.lastNotifiedAt).toBeNull();
   });
 
@@ -469,5 +471,118 @@ describe("remindStaleReviews", () => {
         errorCode: "Error",
       },
     ]);
+  });
+});
+
+describe("review follow-up cases", () => {
+  const stateSource = (state: { open?: boolean; draft?: boolean; reviewers?: string[] }) => ({
+    getReviewState: async () => ({ open: true, draft: false, reviewers: ["alice"], ...state }),
+  });
+
+  it("writes the tracking row before the DM is delivered", async () => {
+    const deps = makeDeps();
+
+    const deliver = await prepareReviewNotification(teamId, makePrEvent(), deps);
+    expect(deps.reviewNotificationRepo.rows).toHaveLength(1);
+    expect(deps.chatPublisher.posted).toHaveLength(0);
+
+    await deliver();
+    expect(deps.chatPublisher.posted).toHaveLength(1);
+  });
+
+  it.each(["review_requested", "ready_for_review"] as const)(
+    "starts the cooldown when Telegram rejects the DM on %s",
+    async (action) => {
+      const deps = makeDeps();
+      if (action === "ready_for_review") {
+        await notifyPendingReviews(teamId, makePrEvent({ draft: true }), deps);
+      }
+      await notifyPendingReviews(teamId, makePrEvent({ action }), {
+        ...deps,
+        chatPublisher: fakeChatPublisher({ throws: true, failureClass: "rejected" }),
+      });
+
+      expect(deps.reviewNotificationRepo.rows[0]?.lastNotifiedAt).toBe(deps.clock.now());
+    },
+  );
+
+  it("does not retry a rejected reminder before the cooldown ends", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent(), deps);
+    deps.clock.advance(STALE_REVIEW_THRESHOLD_MS);
+    const blocked = {
+      ...deps,
+      chatPublisher: fakeChatPublisher({ throws: true, failureClass: "rejected" }),
+    };
+
+    expect((await remindStaleReviews(blocked)).failed).toBe(1);
+    deps.clock.advance(HOUR_MS);
+    expect((await remindStaleReviews(blocked)).checked).toBe(0);
+  });
+
+  it.each([
+    ["the review is no longer requested", { reviewers: [] }, "resolved"],
+    ["the PR is closed", { open: false }, "closed"],
+    ["the PR is a draft", { draft: true }, "pending"],
+  ])("does not remind when %s on GitHub", async (_name, state, expected) => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent(), deps);
+    deps.clock.advance(STALE_REVIEW_THRESHOLD_MS);
+
+    const result = await remindStaleReviews({ ...deps, reviewStateSource: stateSource(state) });
+
+    expect(result.sent).toBe(0);
+    expect(deps.chatPublisher.posted).toHaveLength(1);
+    expect(deps.reviewNotificationRepo.rows[0]?.state).toBe(expected);
+  });
+
+  it("reminds when GitHub confirms the review is still requested", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent(), deps);
+    deps.clock.advance(STALE_REVIEW_THRESHOLD_MS);
+
+    const result = await remindStaleReviews({ ...deps, reviewStateSource: stateSource({}) });
+
+    expect(result.sent).toBe(1);
+  });
+
+  it("stops reminding after the maximum age", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent(), deps);
+    deps.clock.advance(STALE_REVIEW_MAX_AGE_MS + HOUR_MS);
+
+    expect((await remindStaleReviews(deps)).sent).toBe(0);
+  });
+
+  it("keeps a request removed while closed from coming back on reopen", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent(), deps);
+    await notifyPendingReviews(teamId, makePrEvent({ action: "closed" }), deps);
+    await notifyPendingReviews(teamId, makePrEvent({ action: "review_request_removed" }), deps);
+    await notifyPendingReviews(teamId, makePrEvent({ action: "reopened" }), deps);
+
+    expect(deps.reviewNotificationRepo.rows[0]?.state).toBe("resolved");
+  });
+
+  it("sends the pending DM when a PR requested as draft is reopened as ready", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent({ draft: true }), deps);
+    await notifyPendingReviews(teamId, makePrEvent({ action: "closed", draft: true }), deps);
+
+    await notifyPendingReviews(teamId, makePrEvent({ action: "reopened" }), deps);
+
+    expect(deps.chatPublisher.posted).toHaveLength(1);
+  });
+
+  it("does not repeat the DM when review_requested is redelivered", async () => {
+    const deps = makeDeps();
+    await notifyPendingReviews(teamId, makePrEvent(), deps);
+    const requestedAt = deps.clock.now();
+    deps.clock.advance(HOUR_MS);
+
+    await notifyPendingReviews(teamId, makePrEvent(), deps);
+
+    expect(deps.chatPublisher.posted).toHaveLength(1);
+    expect(deps.reviewNotificationRepo.rows[0]?.requestedAt).toBe(requestedAt);
   });
 });

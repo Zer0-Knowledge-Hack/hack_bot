@@ -183,7 +183,8 @@ export function createD1ReviewNotificationRepo(
         .prepare(
           `UPDATE github_review_notifications
            SET state = 'resolved', updated_at = ?
-           WHERE team_id = ? AND repo = ? AND pr_number = ? AND reviewer_login = ? AND state = 'pending'`,
+           WHERE team_id = ? AND repo = ? AND pr_number = ? AND reviewer_login = ?
+             AND state IN ('pending', 'closed')`,
         )
         .bind(updatedAt, teamId, repo, prNumber, normalizeLogin(reviewerLogin))
         .run();

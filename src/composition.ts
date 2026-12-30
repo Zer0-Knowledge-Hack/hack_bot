@@ -50,7 +50,7 @@ import { formatDailyDigest } from "./adapters/telegram/pending-format";
 import { createGithubAppAuth, type GithubAppAuth } from "./adapters/github/app-auth";
 import { createGithubRestClient } from "./adapters/github/rest-client";
 import { ConfigError } from "./config-error";
-import type { ChatPublisher, FieldCipher, GithubPendingSource, TaskTracker } from "./domain/ports";
+import type { ChatPublisher, FieldCipher, GithubPendingSource, GithubReviewStateSource, TaskTracker } from "./domain/ports";
 import type {
   NotifyPendingReviewsDeps,
   RemindStaleReviewsDeps,
@@ -189,7 +189,7 @@ export function buildTaskTracker(env: Env): TaskTracker | undefined {
 export function buildGithubPendingSource(
   env: Env,
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
-): GithubPendingSource | undefined {
+): (GithubPendingSource & GithubReviewStateSource) | undefined {
   const appId = env.GITHUB_APP_ID?.trim() ?? "";
   const privateKeyPem = env.GITHUB_APP_PRIVATE_KEY?.trim() ?? "";
   const installationId = env.GITHUB_APP_INSTALLATION_ID?.trim() ?? "";
@@ -314,6 +314,7 @@ export function buildGithubReviewNotifier(env: Env): NotifyPendingReviewsDeps {
 
 export function buildStaleReviewReminder(env: Env): RemindStaleReviewsDeps {
   const api = new Api(env.BOT_TOKEN);
+  const reviewStateSource = buildGithubPendingSource(env);
 
   return {
     reviewNotificationRepo: createD1ReviewNotificationRepo(env.DB),
@@ -321,6 +322,7 @@ export function buildStaleReviewReminder(env: Env): RemindStaleReviewsDeps {
     chatPublisher: createTelegramChatPublisher(api),
     clock,
     logger: createSafeLogger(),
+    ...(reviewStateSource ? { reviewStateSource } : {}),
   };
 }
 

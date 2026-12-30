@@ -877,7 +877,7 @@ export function fakeReviewNotificationRepo(): ReviewNotificationRepo & {
           row.repo === repo &&
           row.prNumber === prNumber &&
           row.reviewerLogin === target &&
-          row.state === "pending"
+          (row.state === "pending" || row.state === "closed")
         ) {
           row.state = "resolved";
           row.updatedAt = updatedAt;

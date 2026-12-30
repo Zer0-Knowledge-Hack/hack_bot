@@ -330,3 +330,25 @@ describe("github rest-client", () => {
     ).toBeUndefined();
   });
 });
+
+describe("github rest-client review state", () => {
+  it("reads whether a review is still wanted", async () => {
+    const urls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      urls.push(String(input));
+      return Response.json({ state: "open", draft: false, requested_reviewers: [{ login: "Alice" }] });
+    };
+    const client = createGithubRestClient({ auth: stubAuth, fetch: mockFetch });
+
+    const state = await client.getReviewState("myorg/app" as RepoFullName, 7);
+
+    expect(state).toEqual({ open: true, draft: false, reviewers: ["alice"] });
+    expect(urls).toEqual(["https://api.github.com/repos/myorg/app/pulls/7"]);
+  });
+
+  it("fails on a response that is not a pull request", async () => {
+    const client = createGithubRestClient({ auth: stubAuth, fetch: async () => Response.json({}) });
+
+    await expect(client.getReviewState("myorg/app" as RepoFullName, 7)).rejects.toThrow("Malformed");
+  });
+});
