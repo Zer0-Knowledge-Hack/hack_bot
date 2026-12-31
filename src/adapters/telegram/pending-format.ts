@@ -1,5 +1,5 @@
 import { formatShortDate } from "../../domain/copy";
-import { joinLinesWithinLimit } from "../../domain/text-limit";
+import { joinLinesWithinLimit, joinSectionsWithinLimit, type TextSection } from "../../domain/text-limit";
 import {
   hasPendingItems,
   type MyPendingResult,
@@ -25,27 +25,44 @@ function formatPendingBody(result: MyPendingResult, header: string): string {
     return pendingCopy.noneConfigured;
   }
 
-  const lines: string[] = [header];
+  const sections: TextSection[] = [];
   const notes: string[] = [];
+
+  // Reviews go first: someone else is waiting for them.
+  if (result.github.kind === "ok") {
+    const { reviewRequests, assignedIssues, hasMore } = result.github;
+    const github = [
+      { heading: pendingCopy.githubReviewsSection, found: reviewRequests },
+      { heading: pendingCopy.githubIssuesSection, found: assignedIssues },
+    ].filter(({ found }) => found.length > 0);
+    github.forEach(({ heading, found }, i) => {
+      sections.push({
+        heading,
+        items: found.map((item) => pendingCopy.githubItemLine(item.repo, item.number, item.title, item.url)),
+        // Said once, after the last GitHub section.
+        ...(hasMore && i === github.length - 1 ? { footer: pendingCopy.moreInGithub } : {}),
+      });
+    });
+    // With no GitHub section to close, the notice still has to be said.
+    if (hasMore && github.length === 0) notes.push(pendingCopy.moreInGithub);
+  }
 
   // ClickUp section
   if (result.clickUp.kind === "ok") {
     const cu = result.clickUp.result;
     if (cu.kind === "tasks" && cu.tasks.length > 0) {
-      lines.push("", pendingCopy.clickUpSection);
-      for (const t of cu.tasks) {
-        lines.push(
+      sections.push({
+        heading: pendingCopy.clickUpSection,
+        items: cu.tasks.map((t) =>
           clickupCopy.taskLine(
             t.name,
             t.status,
             t.dueDate === null ? null : formatShortDate(t.dueDate),
             t.url,
           ),
-        );
-      }
-      if (cu.hasMore) {
-        lines.push(clickupCopy.moreInClickUp);
-      }
+        ),
+        ...(cu.hasMore ? { footer: clickupCopy.moreInClickUp } : {}),
+      });
     } else if (cu.kind === "choose-workspace") {
       notes.push(
         clickupCopy.chooseWorkspace(cu.workspaces.map((w) => `${w.name} (${w.id})`)),
@@ -63,26 +80,7 @@ function formatPendingBody(result: MyPendingResult, header: string): string {
     notes.push(pendingCopy.clickUpUnavailable);
   }
 
-  // GitHub section
-  if (result.github.kind === "ok") {
-    if (result.github.assignedIssues.length > 0) {
-      lines.push("", pendingCopy.githubIssuesSection);
-      for (const issue of result.github.assignedIssues) {
-        lines.push(
-          pendingCopy.githubItemLine(issue.repo, issue.number, issue.title, issue.url),
-        );
-      }
-    }
-    if (result.github.reviewRequests.length > 0) {
-      lines.push("", pendingCopy.githubReviewsSection);
-      for (const pr of result.github.reviewRequests) {
-        lines.push(pendingCopy.githubItemLine(pr.repo, pr.number, pr.title, pr.url));
-      }
-    }
-    if (result.github.hasMore) {
-      lines.push(pendingCopy.moreInGithub);
-    }
-  } else if (result.github.kind === "no-github-username") {
+  if (result.github.kind === "no-github-username") {
     notes.push(pendingCopy.githubNoUsername);
   } else if (result.github.kind === "no-linked-repos") {
     notes.push(pendingCopy.githubNoRepos);
@@ -101,11 +99,7 @@ function formatPendingBody(result: MyPendingResult, header: string): string {
     );
   }
 
-  if (notes.length > 0) {
-    lines.push("", ...notes);
-  }
-
-  return joinLinesWithinLimit(lines, REPLY_MAX, pendingCopy.nothingPending);
+  return joinSectionsWithinLimit(header, sections, notes, REPLY_MAX);
 }
 
 export function formatMyPending(result: MyPendingResult): string {
