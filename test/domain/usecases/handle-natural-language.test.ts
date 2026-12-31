@@ -1,3 +1,5 @@
+import { feedbackCopy } from "../../../src/domain/copy";
+import type { NlSlots } from "../../../src/domain/nl/intents";
 import { describe, expect, it } from "vitest";
 import { createSafeLogger } from "../../../src/adapters/log/safe-logger";
 import { commonCopy, nlConfirmCopy, nlCopy, profileCopy } from "../../../src/adapters/telegram/copy";
@@ -1183,7 +1185,7 @@ describe("handleNaturalLanguage", () => {
       const B = "a1b2c3ff-0000-4000-8000-000000000002";
       const C = "c0ffee00-0000-4000-8000-000000000003";
 
-      async function withNotes(slots: { noteIds?: string[]; repo?: string }, ids: string[] = [A, C]) {
+      async function withNotes(slots: NlSlots, ids: string[] = [A, C]) {
         const made = makeDeps({ intent: () => ({ intent: "archive_feedback", confidence: 0.9, slots }) });
         const { teamId, membershipId } = seedMemberTeam(made.repos, { chatId: 10, userId: 20 });
         const save = (id: string, repoHint: string | null = null) =>
@@ -1199,9 +1201,9 @@ describe("handleNaturalLanguage", () => {
             updatedAt: 1000,
           });
         for (const id of ids) await save(id);
-        const say = (classifiedText: string, replyToMessageId: number | null = null) =>
+        const say = (classifiedText: string, replyToMessageId: number | null = null, replyToText?: string) =>
           handleNaturalLanguage(
-            { chatId: 10, threadId: null, callerTelegramUserId: 20, classifiedText, replyToMessageId },
+            { chatId: 10, threadId: null, callerTelegramUserId: 20, classifiedText, replyToMessageId, replyToText, replyToBot: true },
             made.deps,
           );
         const archived = () =>
@@ -1226,8 +1228,47 @@ describe("handleNaturalLanguage", () => {
         }
       });
 
-      it("asks before archiving all, then archives only the notes it asked about", async () => {
+      it("archives the note replied to, with no id", async () => {
         const bot = await withNotes({});
+        expect(await bot.say("archivá esto", 5, "✅ Nota guardada en el buzón (a1b2c3).")).toEqual({
+          kind: "reply",
+          text: "1 observación archivada.",
+        });
+        expect(bot.archived()).toEqual([A]);
+      });
+
+      it("shows the note it understood from a description before archiving it", async () => {
+        const bot = await withNotes({ noteQuery: C });
+        expect(await bot.say("archivá esa")).toEqual({ kind: "done" });
+        expect(bot.chatPublisher.posted[0]?.text).toContain(`¿Confirmás archivar la nota «text of ${C}»?`);
+        expect(bot.archived()).toEqual([]);
+        await bot.say("sí", bot.nlConfirmationRepo.rows[0]!.confirmMessageId);
+        expect(bot.archived()).toEqual([C]);
+      });
+
+      it("lists the candidates when a description fits several notes", async () => {
+        const bot = await withNotes({ noteQuery: "text" });
+        const result = await bot.say("archivá la del texto");
+        expect(result).toMatchObject({ kind: "reply", text: expect.stringContaining("(a1b2c3)") });
+        expect(result).toMatchObject({ kind: "reply", text: expect.stringContaining("(c0ffee)") });
+        expect(bot.archived()).toEqual([]);
+      });
+
+      it("says how many candidates it left out", async () => {
+        const ids = Array.from({ length: 12 }, (_, i) => `${String(i).padStart(6, "0")}-x`);
+        const bot = await withNotes({ noteQuery: "text" }, ids);
+        const result = await bot.say("archivá la del texto");
+        expect(result).toMatchObject({ kind: "reply", text: expect.stringMatching(/\n…y 2 más\.$/) });
+      });
+
+      it("asks which note instead of offering all of them", async () => {
+        const bot = await withNotes({});
+        expect(await bot.say("archivá eso")).toEqual({ kind: "reply", text: feedbackCopy.whichNote });
+        expect(bot.nlConfirmationRepo.rows).toEqual([]);
+      });
+
+      it("asks before archiving all, then archives only the notes it asked about", async () => {
+        const bot = await withNotes({ noteScope: "all" });
         expect(await bot.say("archiva las notas")).toEqual({ kind: "done" });
         expect(bot.archived()).toEqual([]);
         const [confirmation] = bot.nlConfirmationRepo.rows;
@@ -1243,7 +1284,7 @@ describe("handleNaturalLanguage", () => {
       });
 
       it("archives nothing when the bulk request is cancelled", async () => {
-        const bot = await withNotes({});
+        const bot = await withNotes({ noteScope: "all" });
         await bot.say("archiva las notas");
         await bot.say("cancelar", bot.nlConfirmationRepo.rows[0]!.confirmMessageId);
         expect(bot.archived()).toEqual([]);

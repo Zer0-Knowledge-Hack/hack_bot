@@ -73,7 +73,36 @@ The system MUST allow team members to mark individual feedback notes or an entir
 - **WHEN** a named id matches no pending note, or more than one
 - **THEN** the system says so and archives nothing
 
-#### Scenario: Archive without naming notes
-- **WHEN** a team member asks to archive notes and names none
-- **THEN** the system asks for confirmation with the number of pending notes in scope
+#### Scenario: Archive the note replied to
+- **WHEN** a team member says "archivá esto", in text or by voice, replying to a bot message (or quoting a line of it) that shows one note id
+- **THEN** that note is archived
+- **AND** if the member also describes another note, gives a position or asks for all the notes, the system asks for confirmation first
+
+#### Scenario: Archive the note taken from the message replied to
+- **WHEN** a team member says "archivá esto" replying to a message that contains the text of a pending note
+- **THEN** the system shows that note and archives it only after confirmation
+- **AND** ids are read only from the bot's own messages, where the bot writes them
+
+#### Scenario: Reply to a list with one note still pending
+- **WHEN** a team member says "archivá esto" replying to a list of several notes of which only one is still pending
+- **THEN** the system shows that note and archives it only after confirmation
+
+#### Scenario: Archive a described note
+- **WHEN** a team member refers to a note by what it is about or by its place in the list
+- **THEN** the system shows the note it understood and archives it only after confirmation
+- **AND** if several notes fit, lists them and archives nothing
+- **AND** a description made only of filler words ("esta nota", "el bug") counts as no description
+
+#### Scenario: Position in a list with notes already archived
+- **WHEN** a team member replies to a list with a position ("la segunda") and some of its notes are no longer pending
+- **THEN** the position is counted over the notes the list shows
+- **AND** if the note in that position is no longer pending, the system says so and archives nothing
+
+#### Scenario: Archive several notes
+- **WHEN** a team member asks for all the notes, or replies to a list without saying which one
+- **THEN** the system asks for confirmation with the number of notes
 - **AND** once confirmed, archives only the notes that were pending when it asked
+
+#### Scenario: Unclear note
+- **WHEN** the note cannot be told and more than one is pending
+- **THEN** the system asks which one and archives nothing

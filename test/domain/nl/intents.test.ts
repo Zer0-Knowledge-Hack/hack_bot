@@ -2,6 +2,17 @@ import { describe, expect, it } from "vitest";
 import { parseIntentResult, NL_CONFIDENCE_FLOOR } from "../../../src/domain/nl/intents";
 
 describe("parseIntentResult", () => {
+  it("reads how a note is referred to, and ignores malformed references", () => {
+    const slotsOf = (slots: unknown) => parseIntentResult({ intent: "archive_feedback", confidence: 0.9, slots })?.slots;
+    expect(slotsOf({ noteQuery: " login ", notePosition: -1, noteScope: "all" })).toEqual({
+      noteQuery: "login",
+      notePosition: -1,
+      noteScope: "all",
+    });
+    expect(slotsOf({ noteQuery: " ", notePosition: 0, noteScope: "some" })).toEqual({});
+    expect(slotsOf({ notePosition: 1.5 })).toEqual({});
+  });
+
   it("accepts a single note id given as text", () => {
     expect(
       parseIntentResult({ intent: "archive_feedback", confidence: 0.9, slots: { noteIds: " a1b2c3 " } }),

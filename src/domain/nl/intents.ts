@@ -73,6 +73,11 @@ export type NlSlots = {
   targetName?: string;
   feedbackText?: string;
   noteIds?: string[];
+  // Other ways to refer to notes: what it is about, its place in the list
+  // (from 1, or from -1 backwards), or all of them.
+  noteQuery?: string;
+  notePosition?: number;
+  noteScope?: "all";
   since?: number;
   // Pending multi-match pick for unlink (and later other slug intents).
   pickSlugs?: string[];
@@ -182,6 +187,13 @@ function parseSlots(raw: unknown): NlSlots {
     );
     if (noteIds.length > 0) slots.noteIds = noteIds.map((s) => s.trim());
   }
+  if (typeof obj.noteQuery === "string" && obj.noteQuery.trim() !== "") {
+    slots.noteQuery = obj.noteQuery.trim();
+  }
+  if (typeof obj.notePosition === "number" && Number.isInteger(obj.notePosition) && obj.notePosition !== 0) {
+    slots.notePosition = obj.notePosition;
+  }
+  if (obj.noteScope === "all") slots.noteScope = "all";
   if (typeof obj.since === "number" && Number.isFinite(obj.since)) {
     slots.since = obj.since;
   }

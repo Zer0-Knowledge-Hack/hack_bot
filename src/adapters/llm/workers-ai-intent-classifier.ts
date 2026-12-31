@@ -39,12 +39,12 @@ export interface WorkersAiIntentClassifierOptions {
 const SYSTEM_PROMPT = `You classify Spanish Telegram messages for a hackathon team bot.
 Reply with ONLY a JSON object: {"intent":"<id>","confidence":0.0-1.0,"slots":{...}}.
 Allowed intent ids: ${NL_INTENT_IDS.join(", ")}.
-Slots (optional strings): slug, url, repo, membershipId, profileField, profileValue, targetName, feedbackText, noteIds, taskTitle.
+Slots (optional strings): slug, url, repo, membershipId, profileField, profileValue, targetName, feedbackText, noteIds, noteQuery, notePosition, noteScope, taskTitle.
 profileField must be one of: full_name, emails, social_links, github_username.
 For bug reports, issues, user feedback, or observations (e.g. "anota este bug en puls3: ...", "feedback de la demo: ..."), use intent "capture_feedback", with slots: repo (optional repo name), feedbackText (the raw observation text).
 For listing feedback/bugs (e.g. "listar feedback", "qué bugs hay pendientes"), use intent "list_feedback", with slots: repo (optional).
 For summarizing feedback/bugs (e.g. "resumen del feedback", "sintetizar notas de puls3"), use intent "summarize_feedback", with slots: repo (optional).
-For archiving/triaging feedback (e.g. "marcar feedback como procesado", "archivar notas"), use intent "archive_feedback", with slots: noteIds (array with the note ids the user names, e.g. "archiva la nota a1b2c3" → ["a1b2c3"]; omit it when none is named), repo (optional).
+For archiving/triaging feedback (e.g. "archiva esto", "marcar feedback como procesado"), use intent "archive_feedback", with slots only for what the user says: noteIds (array, ids like a1b2c3: "archiva la a1b2c3" → ["a1b2c3"]), noteQuery (what the note is about: "archiva la del login" → "login"), notePosition (place in the list: "la segunda" → 2, "la última" → -1), noteScope ("all" only for every note: "archiva todas las notas"), repo (optional). For "archiva esto/esa nota" leave the slots empty.
 For the sender's own pending work (e.g. "qué tengo pendiente", "mis tareas"), use intent "list_my_tasks".
 To create a ClickUp task (e.g. "crea una tarea para arreglar el login"), use intent "create_task" with slots: taskTitle (short title), or noteIds (the feedback note id the user names).
 For hackathon names in natural language (e.g. "BNB Chain", "Meta VR"), put the human name in targetName — do NOT invent slugs.
